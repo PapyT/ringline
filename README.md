@@ -19,6 +19,8 @@ This repository is the **first demo**. It runs in demo mode with no keys and no 
 
 Try the quick chips: "Book a haircut", "What are your hours?", "How much is a haircut?", "Can I talk to a person?".
 
+**Caller voice:** in a test call, click **Speak** and talk into your microphone. The browser turns your words into text and the call goes on as usual. Ava speaks her reply if "Hear Ava" is on, then the mic opens again for the next line. Click **Mic on** to stop. Speak needs Chrome, Edge or Safari; other browsers show a note and you type instead.
+
 ## Quick start
 
 ```bash
@@ -60,7 +62,7 @@ npm test
 |---|---|---|
 | Phone number | Made-up 555-01xx number | Telnyx API buys and assigns a number |
 | Calls | Caller types in the browser | Telnyx line → Retell AI or Vapi |
-| Voice | Browser speech (optional, "Hear Ava") | Voice platform |
+| Voice | Browser speech (optional: "Hear Ava" reads replies, "Speak" hears the caller) | Voice platform |
 | Agent brain | Rule-based engine reading the form, plus a free AI model for open questions if a key is set | LLM with the generated prompt |
 | Calendar | Built-in, in memory | Built-in, then Google Calendar / Calendly |
 | Messages taken | Saved on the call | Saved + follow-up scheduler |
@@ -79,7 +81,7 @@ By default the agent needs no key. You can add one free AI key so Ava answers op
 |---|---|---|
 | `AI_API_KEY` | (none) | Turns AI answers on. With no key, the demo stays rule based and makes no outside calls |
 | `AI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Any OpenAI-compatible API. For Groq use `https://api.groq.com/openai/v1` |
-| `AI_MODEL` | `gemini-3.8-flash` | One model, or up to 5 separated by commas. Ringline tries them in order. For the Groq free tier use `openai/gpt-oss-120b` |
+| `AI_MODEL` | `gemini-3.8-flash` | One model, or up to 20 separated by commas. Ringline tries them in order. For the Groq free tier use `openai/gpt-oss-120b` |
 
 Groq's free plan has a small daily limit (about 100 requests a day, no card). Google's free limits are shown in AI Studio.
 
@@ -87,7 +89,13 @@ BazaarLink (https://bazaarlink.ai/free) works too: set `AI_BASE_URL` to `https:/
 
 To keep answers working when one model hits its limit or fails, give a list in order: `AI_MODEL` = `qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free`. Ringline asks the first model. If it errors, is slow, or has no free units left, Ringline asks the next one. If every model fails, Ava takes a message as before. The whole list has 12 seconds.
 
-OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https://openrouter.ai/api/v1` and `AI_MODEL` to one or more free ids that end in `:free`, for example `nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free,z-ai/glm-5.3:free`. `openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
+OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https://openrouter.ai/api/v1` and `AI_MODEL` to free ids that end in `:free`. These were the 14 free ids on 28 Dec 2026, in a good order (best for short answers first):
+
+```
+nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3-ultra-550b-a55b:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,prime-intellect/intellect-4:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,~z-ai/glm-latest:free,recursive/flint-v1.1:free,~recursive/flint-latest:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,scaledown/toolcall:free,liquid/lfm-3-1.7b:free
+```
+
+`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first. The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
 
 The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 
