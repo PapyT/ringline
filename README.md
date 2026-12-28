@@ -36,7 +36,7 @@ The repo has a `render.yaml` blueprint, so Render can build and start the app wi
 3. Click **New → Blueprint**, pick this repo, and click **Apply**. Render reads `render.yaml` and creates a web service named `ringline`.
 4. When the deploy is green, Render gives a public link, for example `https://ringline.onrender.com` (the exact name depends on what is free).
 
-Manual setup works too: **New → Web Service**, runtime Node, build command `npm install && npm run build`, start command `npm start`, health check path `/api/health`, plan Free.
+Manual setup works too: **New → Web Service**, runtime Node, build command `npm install --include=dev && npm run build`, start command `npm start`, health check path `/api/health`, plan Free. (`--include=dev` keeps `vite` installed for the build when `NODE_ENV=production`.)
 
 Each visitor gets their own demo, so a shared link works for many people at the same time. State is kept in memory per visitor for 24 hours and resets when the server restarts.
 

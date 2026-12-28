@@ -3,10 +3,11 @@ services:
     name: ringline
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    # --include=dev keeps vite available for the build.
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
-      - key: NODE_ENV
-        value: production
+      - key: NODE_VERSION
+        value: "24"
