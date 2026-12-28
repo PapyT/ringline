@@ -13,6 +13,16 @@ import {
 } from "./agent.js";
 import { aiConfig, answerWithAi } from "./ai.js";
 import {
+  accountFromToken,
+  changePassword,
+  endSession,
+  login,
+  newAccountStore,
+  publicAccount,
+  signup,
+  updateProfile,
+} from "./accounts.js";
+import {
   WEBHOOK_EVENTS,
   addWebhook,
   bookFromApi,
@@ -48,7 +58,11 @@ const DEMO_CALLER = "+1 (201) 555-0188";
 const MAX_SESSIONS = 500;
 const SESSIONS = new Map();
 const SID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
-// API key hash -> the demo that owns it. Keys work while the demo is in memory.
+// Accounts live in memory too: email -> account, id -> account, sign-in token -> session.
+const ACCOUNTS = newAccountStore();
+const MAX_ACCOUNTS = 500;
+const AUTH_COOKIE = "rl_auth";
+// API key hash -> the demo data that owns it. Keys work while the demo is in memory.
 const KEYS = new Map();
 const API_RATE = new Map();
 const API_LIMIT_PER_MIN = 120;
@@ -74,12 +88,33 @@ function sessionId(req, res) {
   if (!SID_RE.test(sid)) {
     const m = /(?:^|;\s*)rl_sid=([a-zA-Z0-9_-]{8,64})/.exec(req.headers.cookie || "");
     sid = m ? m[1] : crypto.randomUUID();
-    res.setHeader("Set-Cookie", `rl_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
+    res.append("Set-Cookie", `rl_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
   }
   return sid;
 }
 
+function authToken(req) {
+  const m = /(?:^|;\s*)rl_auth=([0-9a-f]{64})/.exec(req.headers.cookie || "");
+  return m ? m[1] : "";
+}
+
+function accountFor(req) {
+  return accountFromToken(ACCOUNTS, authToken(req));
+}
+
+function setAuthCookie(res, token) {
+  res.append("Set-Cookie", `${AUTH_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}`);
+}
+
 function session(req, res) {
+  // A signed-in account uses its own data, not the browser's visitor demo.
+  const account = accountFor(req);
+  if (account) {
+    if (!account.data) account.data = fresh();
+    account.data._accountRef = account;
+    account.data._sid = `acct-${account.id}`;
+    return account.data;
+  }
   const sid = sessionId(req, res);
   let db = SESSIONS.get(sid);
   if (!db) {
@@ -126,6 +161,7 @@ function publicState(db) {
     areas: AREAS,
     bookings: db.bookings,
     calls: db.calls,
+    account: db._accountRef ? publicAccount(db._accountRef) : null,
     api: {
       keys: db.apiKeys.map(publicKey),
       webhooks: db.webhooks.map(publicWebhook),
@@ -363,6 +399,84 @@ app.post("/api/reset", (req, res) => {
   res.json({ state: publicState(db) });
 });
 
+// ---------- Accounts (sign up, sign in, profile) ----------
+
+function hasDemo(db) {
+  return !!(
+    db.business ||
+    db.number ||
+    db.apiKeys.length ||
+    db.webhooks.length ||
+    db.contacts.length ||
+    db.bookings.length ||
+    db.calls.length
+  );
+}
+
+app.get("/api/auth/me", (req, res) => {
+  const account = accountFor(req);
+  res.json({ account: account ? publicAccount(account) : null });
+});
+
+app.post("/api/auth/signup", (req, res) => {
+  if (accountFor(req)) {
+    return res.status(409).json({ error: "You are already signed in. Sign out first to make a new account." });
+  }
+  if (ACCOUNTS.byId.size >= MAX_ACCOUNTS) {
+    return res.status(409).json({ error: "The demo is full right now. Try again later." });
+  }
+  // The visitor may have built a demo before signing up. It moves into the new account.
+  const anon = session(req, res);
+  const out = signup(ACCOUNTS, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  const account = out.account;
+  if (hasDemo(anon)) {
+    account.data = anon;
+    if (SESSIONS.get(anon._sid) === anon) SESSIONS.delete(anon._sid);
+  } else {
+    account.data = fresh();
+  }
+  account.data._accountRef = account;
+  account.data._sid = `acct-${account.id}`;
+  setAuthCookie(res, out.token);
+  res.status(201).json({ account: publicAccount(account), state: publicState(account.data) });
+});
+
+app.post("/api/auth/login", (req, res) => {
+  const out = login(ACCOUNTS, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  const account = out.account;
+  if (!account.data) account.data = fresh();
+  account.data._accountRef = account;
+  account.data._sid = `acct-${account.id}`;
+  setAuthCookie(res, out.token);
+  res.json({ account: publicAccount(account), state: publicState(account.data) });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  const token = authToken(req);
+  if (token) endSession(ACCOUNTS, token);
+  res.append("Set-Cookie", `${AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  const db = session(req, res);
+  res.json({ state: publicState(db) });
+});
+
+app.patch("/api/account/profile", (req, res) => {
+  const account = accountFor(req);
+  if (!account) return res.status(401).json({ error: "Sign in first." });
+  const out = updateProfile(account, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  res.json({ account: publicAccount(account), state: publicState(account.data) });
+});
+
+app.post("/api/account/password", (req, res) => {
+  const account = accountFor(req);
+  if (!account) return res.status(401).json({ error: "Sign in first." });
+  const out = changePassword(account, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  res.json({ ok: true });
+});
+
 // ---------- API keys and webhooks (set up from the page) ----------
 
 app.get("/api/keys", (req, res) => {
@@ -377,7 +491,7 @@ app.post("/api/keys", (req, res) => {
   }
   const { key, record } = newApiKey(req.body?.label);
   db.apiKeys.push(record);
-  KEYS.set(record.hash, { sid: db._sid });
+  KEYS.set(record.hash, db);
   res.status(201).json({ key, apiKey: publicKey(record), state: publicState(db) });
 });
 
@@ -438,8 +552,7 @@ function apiAuth(req, res, next) {
     return res.status(401).json({ error: "Add an API key: Authorization: Bearer rl_… (create one in the page, under Connect your CRM)." });
   }
   const hash = hashKey(raw);
-  const entry = KEYS.get(hash);
-  const db = entry ? SESSIONS.get(entry.sid) : null;
+  const db = KEYS.get(hash) || null;
   const record = db?.apiKeys?.find((k) => k.hash === hash);
   if (!record) return res.status(401).json({ error: "This API key is not valid. Create a new key in the page." });
   const minute = Math.floor(Date.now() / 60000);
