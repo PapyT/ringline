@@ -267,12 +267,16 @@ app.post("/api/calls/:id/messages", async (req, res) => {
   });
   let reply = out.reply;
   if (out.fallback && AI) {
+    // aiTry keeps the result for each model (ok, HTTP 429, timeout…) on the call.
+    const diag = [];
     const smart = await answerWithAi({
       prompt: db.agent.prompt,
       call,
       text,
       config: AI,
+      diag,
     });
+    call.aiTry = diag;
     if (smart) {
       // The AI answered, so the call stays as it was: no message prompt.
       reply = smart;

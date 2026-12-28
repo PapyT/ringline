@@ -71,28 +71,39 @@ async function askModel(config, model, messages, fetchImpl, timeoutMs) {
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
-    return null;
+  } catch (e) {
+    const name = String(e?.name || "");
+    return { reply: null, reason: name === "TimeoutError" || name === "AbortError" ? "timeout" : "network error" };
   }
-  if (!res?.ok) return null;
+  if (!res?.ok) return { reply: null, reason: `HTTP ${res?.status || "error"}` };
   let data;
   try {
     data = await res.json();
   } catch {
-    return null;
+    return { reply: null, reason: "bad JSON" };
   }
   const reply = String(data?.choices?.[0]?.message?.content || "")
     .replace(/\s+/g, " ")
     .replace(/^["'“”]+|["'“”]+$/g, "")
     .trim()
     .slice(0, 500);
-  return reply || null;
+  return reply ? { reply, reason: "ok" } : { reply: null, reason: "empty reply" };
 }
 
 // Returns a short reply, or null when the AI is off, slow, or fails on every model.
-// Models are tried in order, so a full daily limit or a dead model on one free
-// model does not stop the answers. The caller keeps the rule-based reply on null.
-export async function answerWithAi({ prompt, call, text, config, fetchImpl = globalThis.fetch, timeoutMs = 12000 }) {
+// Models are tried in order. Each model gets its own short time slice, so one
+// slow or dead model cannot use up the whole wait; the next model gets a turn.
+// Pass an array as diag to collect what happened for each model (for the call log).
+export async function answerWithAi({
+  prompt,
+  call,
+  text,
+  config,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 12000,
+  perModelTimeoutMs = 4500,
+  diag = null,
+}) {
   if (!config?.key) return null;
   const models = Array.isArray(config.models) ? config.models : config.model ? [config.model] : [];
   if (!models.length) return null;
@@ -101,7 +112,10 @@ export async function answerWithAi({ prompt, call, text, config, fetchImpl = glo
   for (const model of models) {
     const left = deadline - Date.now();
     if (left < 1500) break;
-    const reply = await askModel(config, model, messages, fetchImpl, left);
+    const attemptMs = Math.min(left, perModelTimeoutMs);
+    const started = Date.now();
+    const { reply, reason } = await askModel(config, model, messages, fetchImpl, attemptMs);
+    if (Array.isArray(diag)) diag.push({ model, ms: Date.now() - started, result: reason });
     if (reply) return reply;
   }
   return null;
