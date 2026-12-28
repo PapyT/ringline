@@ -65,7 +65,7 @@ npm test
 | Voice | Browser speech (optional: "Hear Ava" reads replies, "Speak" hears the caller) | Voice platform |
 | Agent brain | Rule-based engine reading the form, plus a free AI model for open questions if a key is set | LLM with the generated prompt |
 | Calendar | Built-in, in memory | Built-in, then Google Calendar / Calendly |
-| Messages taken | Saved on the call | Saved + followed up |
+| Messages taken | Saved on the call | Saved + follow-up scheduler |
 
 The demo needs no API keys, so by default the agent is **rule based on purpose**. It handles a clear set of intents: book, price, hours, address, FAQ, talk to a person, take a message, greeting, bye. In live mode the same agent config (greeting, prompt, tools, rules) goes to the voice platform. The form, calendar, transcripts and API stay the same.
 
@@ -95,7 +95,7 @@ OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https:/
 nvidia/nemotron-3.5-lightning:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,prime-intellect/intellect-4:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,~z-ai/glm-latest:free,recursive/flint-v1.1:free,~recursive/flint-latest:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,scaledown/toolcall:free,liquid/lfm-3-1.7b:free
 ```
 
-`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first and keep the list short (2 or 3 ids).
+`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first and keep the list short (2 or 3 ids). The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
 
 Many free models think before they answer, and the thinking uses the same `max_tokens` budget as the answer. Ringline sends `max_tokens: 500` (a ceiling, not a spend) and, for OpenRouter addresses, `reasoning: { effort: "none", exclude: true }`, so the model gives a short answer instead of an empty one. A 200 reply with no text shows as `empty reply` in `aiTry`.
 
