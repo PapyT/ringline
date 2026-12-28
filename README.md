@@ -1,0 +1,115 @@
+# Ringline
+
+**Tell us about your business. Get a phone agent that answers calls and books jobs.**
+
+Ringline is a voice agent product for business owners, not developers. One short form builds the agent. The owner picks a phone number, the agent answers calls, books appointments on a built-in calendar, and the owner sees every transcript and every action.
+
+This repository is the **first demo**. It runs in demo mode with no keys and no cost.
+
+![Ringline demo: a test call books a slot on the built-in calendar](docs/screenshot.avif)
+
+## What the demo does (4 steps, one page)
+
+1. **Business profile** — a short form: name, type, address, hours, working days, services with prices and minutes, common questions and answers, an optional number for "talk to a person", and two legal switches ("say it is an AI assistant", "say the call is recorded"). You never write a prompt: Ringline builds the greeting, the tools and the prompt from the form.
+2. **Agent is ready** — shows the greeting callers hear, what the agent knows, the 4 tools it can use, and the generated prompt behind a "see what we wrote" link.
+3. **Get a phone number** — pick an area code, see available numbers, claim one for the business.
+4. **Test call + calendar** — start a test call in the browser and play the caller. The agent greets with the legal lines, answers questions from the form, checks open slots, asks for a name, books the slot, and the booking appears on the built-in calendar at once. Every tool call is shown. End the call to get a summary; past calls keep the transcript.
+
+Try the quick chips: "Book a haircut", "What are your hours?", "How much is a haircut?", "Can I talk to a person?".
+
+## Quick start
+
+```bash
+npm install
+npm run build
+npm start          # http://localhost:3000
+```
+
+For development with hot reload, run `npm run dev:server` and `npm run dev:web` in two terminals (Vite proxies `/api` to port 3000).
+
+## Put it online (Render)
+
+The repo has a `render.yaml` blueprint, so Render can build and start the app with one click. No keys are needed.
+
+1. Push this repo to GitHub (public).
+2. Sign in at [render.com](https://dashboard.render.com) with GitHub.
+3. Click **New → Blueprint**, pick this repo, and click **Apply**. Render reads `render.yaml` and creates a web service named `ringline`.
+4. When the deploy is green, Render gives a public link, for example `https://ringline.onrender.com` (the exact name depends on what is free).
+
+Manual setup works too: **New → Web Service**, runtime Node, build command `npm install && npm run build`, start command `npm start`, health check path `/api/health`, plan Free.
+
+Each visitor gets their own demo, so a shared link works for many people at the same time. State is kept in memory per visitor for 24 hours and resets when the server restarts.
+
+The Free plan sleeps after 15 minutes with no visitors and wakes in about a minute. The first visit after a quiet time is slow. Free instance hours are 750 per month per workspace.
+
+## Health check
+
+`GET /api/health` returns `{ "ok": true }`. Render uses it to check the app is up.
+
+Tests (the agent engine and the calendar rules):
+
+```bash
+npm test
+```
+
+## Demo mode vs live mode
+
+| Part | In this demo | In live mode |
+|---|---|---|
+| Phone number | Made-up 555-01xx number | Telnyx API buys and assigns a number |
+| Calls | Caller types in the browser | Telnyx line → Retell AI or Vapi |
+| Voice | Browser speech (optional, "Hear Ava") | Voice platform |
+| Agent brain | Rule-based engine reading the form | LLM with the generated prompt |
+| Calendar | Built-in, in memory | Built-in, then Google Calendar / Calendly |
+| Messages taken | Saved on the call | Saved + follow-up scheduler |
+
+The demo has no API keys, so the agent is **rule based on purpose**. It handles a clear set of intents: book, price, hours, address, FAQ, talk to a person, take a message, greeting, bye. In live mode the same agent config (greeting, prompt, tools, rules) goes to the voice platform. The form, calendar, transcripts and API stay the same.
+
+## Tools the agent can use
+
+- `check_slots` — open times from the built-in calendar (respects hours, working days, past time and other bookings)
+- `book_slot` — books a free time; blocked if the slot was just taken
+- `take_message` — saves name and phone for a callback
+- `transfer_call` — sends the caller to the owner's number when they ask for a person
+
+Every tool call is logged on the call.
+
+## How the parts fit
+
+| File | What it holds |
+|---|---|
+| `server.js` | Express 5 API, in-memory store, serves the built page |
+| `agent.js` | Agent config (greeting, prompt, rules), calendar slots, the rule-based conversation, call summary |
+| `src/App.jsx` | The one-page app: form, agent card, number picker, test call, calendar, call history |
+| `src/App.css` | Plain CSS |
+| `test/agent.test.js` | Node tests for the engine and slot rules |
+
+## API
+
+- `GET /api/state` — everything the page needs
+- `POST /api/business` — validate the form, create the business and agent config
+- `GET /api/numbers?area=201` — available demo numbers for an area
+- `POST /api/numbers/claim` — assign a number to the business
+- `POST /api/calls` — start a test call, returns the greeting
+- `POST /api/calls/:id/messages` — one caller line, returns the agent reply and tool calls
+- `POST /api/calls/:id/end` — end the call and write the summary
+- `POST /api/reset` — wipe and start again
+
+Each visitor has their own demo. The page sends an `x-ringline-session` header (or the `rl_sid` cookie) to pick the demo state.
+
+## Limits (on purpose, for v1)
+
+- No real calls, SMS, WhatsApp, web chat or email yet.
+- No Google Calendar, Calendly or CRM connectors yet.
+- No accounts, database or billing yet. Each visitor has their own demo in memory; a restart wipes all demos. The server keeps the newest 500 demos and drops the oldest.
+- The demo reserves the fictional 555-01xx range for numbers. Never use real phone numbers in examples.
+- Legal lines: the agent says it is an AI assistant and that the call is recorded when the boxes are on. Keep them on for real calls in places that require it.
+- No medical or legal advice and no payments by phone.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
+
+---
+
+Built by [Elisha Enaruvbe](https://github.com/elinas0).
