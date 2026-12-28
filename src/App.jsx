@@ -121,6 +121,13 @@ export default function App() {
   const [numbers, setNumbers] = useState(null);
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [listenOn, setListenOn] = useState(false);
+  const listenOnRef = useRef(false);
+  const recRef = useRef(null);
+  const activeRef = useRef(null);
+  const thinkingRef = useRef(false);
+  const sendRef = useRef(null);
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -137,15 +144,103 @@ export default function App() {
     bottomRef.current?.scrollIntoView({ block: "nearest" });
   }, [turnCount, thinking]);
 
-  function say(line) {
-    if (!speakOn || typeof window === "undefined" || !window.speechSynthesis) return;
+  activeRef.current = active;
+  thinkingRef.current = thinking;
+
+  // Caller voice: the browser turns speech into text (Chrome, Edge and Safari can do this).
+  const canListen =
+    typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  function stopListening() {
+    listenOnRef.current = false;
+    setListenOn(false);
+    setListening(false);
+    try {
+      recRef.current?.stop();
+    } catch {
+      /* already stopped */
+    }
+    recRef.current = null;
+  }
+
+  function startListening() {
+    if (!canListen || recRef.current || thinkingRef.current || !activeRef.current) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec;
+    try {
+      rec = new SR();
+    } catch {
+      return;
+    }
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onstart = () => setListening(true);
+    rec.onresult = (e) => {
+      const said = String(e.results?.[0]?.[0]?.transcript || "").trim();
+      if (said) sendRef.current?.(said);
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        setError("The browser blocked the microphone. Allow the microphone in the address bar and try again.");
+        listenOnRef.current = false;
+        setListenOn(false);
+      } else if (e.error === "audio-capture") {
+        setError("No microphone was found. Type the caller's words instead.");
+        listenOnRef.current = false;
+        setListenOn(false);
+      }
+    };
+    rec.onend = () => {
+      recRef.current = null;
+      setListening(false);
+      // Keep the mic open for the next caller line, after Ava finishes speaking.
+      if (listenOnRef.current && activeRef.current && !thinkingRef.current) {
+        setTimeout(() => {
+          if (listenOnRef.current && activeRef.current && !thinkingRef.current && !recRef.current) startListening();
+        }, 300);
+      }
+    };
+    recRef.current = rec;
+    try {
+      rec.start();
+    } catch {
+      recRef.current = null;
+    }
+  }
+
+  function toggleListen() {
+    if (listenOnRef.current) {
+      stopListening();
+      return;
+    }
+    if (!canListen) {
+      setError("This browser cannot listen to speech. Use Chrome, Edge or Safari, or type the caller's words.");
+      return;
+    }
+    setError("");
+    listenOnRef.current = true;
+    setListenOn(true);
+    startListening();
+  }
+
+  function say(line, after) {
+    const done = () => {
+      if (typeof after === "function") after();
+    };
+    if (!speakOn || typeof window === "undefined" || !window.speechSynthesis) {
+      done();
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(line);
       u.rate = 1.05;
+      u.onend = done;
+      u.onerror = done;
       window.speechSynthesis.speak(u);
     } catch {
-      /* voice is optional */
+      done();
     }
   }
 
@@ -210,6 +305,7 @@ export default function App() {
 
   const endCall = () =>
     run("end", async () => {
+      stopListening();
       if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
       const data = await api(`/api/calls/${active.id}/end`, {});
       setState(data.state);
@@ -217,26 +313,36 @@ export default function App() {
 
   async function send(textOverride) {
     const value = (textOverride ?? text).trim();
-    if (!active || !value || thinking) return;
+    if (!active || !value || thinkingRef.current) return;
     setText("");
+    thinkingRef.current = true;
     setThinking(true);
     setError("");
+    let reply = "";
     try {
       const [data] = await Promise.all([
         api(`/api/calls/${active.id}/messages`, { text: value }),
         new Promise((r) => setTimeout(r, 450)),
       ]);
       setState(data.state);
-      say(data.reply);
+      reply = data.reply;
     } catch (e) {
       setError(e.message);
     } finally {
+      thinkingRef.current = false;
       setThinking(false);
     }
+    // Speak the reply first, then listen again if the caller turned the mic on.
+    if (reply) say(reply, () => {
+      if (listenOnRef.current && activeRef.current) startListening();
+    });
+    else if (listenOnRef.current && activeRef.current) startListening();
   }
+  sendRef.current = send;
 
   const reset = () =>
     run("reset", async () => {
+      stopListening();
       if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
       const data = await api("/api/reset", {});
       setState(data.state);
@@ -616,8 +722,8 @@ export default function App() {
                   <>
                     <p className="lead">
                       Start a test call from this page. You play the caller: type what you would say
-                      on the phone. Turn on “Hear {agent?.assistantName || "Ava"}” to listen in the
-                      browser.
+                      on the phone, or click “Speak” and talk into your microphone. Turn on “Hear{" "}
+                      {agent?.assistantName || "Ava"}” to listen in the browser.
                     </p>
                     <div className="call-actions">
                       <button className="btn primary" onClick={startCall} disabled={!!busy}>
@@ -688,14 +794,33 @@ export default function App() {
                       <input
                         value={text}
                         onChange={(e) => setText(e.target.value)}
-                        placeholder="Type what the caller says…"
+                        placeholder={listenOn ? "Listening… speak now" : "Type what the caller says…"}
                         aria-label="What the caller says"
                         maxLength={300}
                       />
+                      <button
+                        type="button"
+                        className={`btn ghost ${listenOn ? "mic-on" : ""}`}
+                        onClick={toggleListen}
+                        disabled={thinking}
+                        aria-pressed={listenOn}
+                        title={
+                          canListen
+                            ? "Let Ava hear the caller through the microphone"
+                            : "This browser cannot listen to speech"
+                        }
+                      >
+                        {listening ? "Listening…" : listenOn ? "Mic on" : "Speak"}
+                      </button>
                       <button className="btn primary" type="submit" disabled={thinking || !text.trim()}>
                         Send
                       </button>
                     </form>
+                    <p className="hint">
+                      {canListen
+                        ? "Speak uses your microphone. The browser turns your words into text (Chrome and Edge use Google's speech service). Say one short line at a time."
+                        : "This browser cannot hear speech. Use Chrome, Edge or Safari to speak, or type the caller's words."}
+                    </p>
                   </>
                 )}
               </section>
