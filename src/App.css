@@ -930,3 +930,104 @@ textarea {
     display: none;
   }
 }
+
+/* CRM API and webhooks card */
+.dev-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  margin-top: 6px;
+}
+
+.key-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.key-list li {
+  border: 1px solid var(--line, #e4e0d8);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  word-break: break-word;
+}
+
+.key-list li > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.key-list li > button {
+  align-self: flex-start;
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.hook-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.hook-form .btn {
+  align-self: flex-start;
+}
+
+.secret-box {
+  margin-top: 12px;
+  border: 1px solid var(--accent, #2f6f5e);
+  border-radius: 10px;
+  padding: 11px 12px;
+  background: rgba(47, 111, 94, 0.06);
+  font-size: 13.5px;
+}
+
+.code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0 4px;
+}
+
+.code-row code {
+  flex: 1;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12.5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.deliveries {
+  margin-top: 18px;
+}
+
+.ok {
+  color: #1c7a4d;
+  font-weight: 600;
+}
+
+.bad {
+  color: #b3392f;
+  font-weight: 600;
+}
+
+@media (max-width: 920px) {
+  .dev-cols {
+    grid-template-columns: 1fr;
+  }
+}
