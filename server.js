@@ -12,6 +12,18 @@ import {
   summarizeCall,
 } from "./agent.js";
 import { aiConfig, answerWithAi } from "./ai.js";
+import {
+  WEBHOOK_EVENTS,
+  addWebhook,
+  bookFromApi,
+  deliverWebhook,
+  emitEvent,
+  hashKey,
+  newApiKey,
+  publicKey,
+  publicWebhook,
+  upsertContact,
+} from "./crm.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -36,6 +48,10 @@ const DEMO_CALLER = "+1 (201) 555-0188";
 const MAX_SESSIONS = 500;
 const SESSIONS = new Map();
 const SID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+// API key hash -> the demo that owns it. Keys work while the demo is in memory.
+const KEYS = new Map();
+const API_RATE = new Map();
+const API_LIMIT_PER_MIN = 120;
 
 function fresh() {
   return {
@@ -44,7 +60,12 @@ function fresh() {
     number: null,
     bookings: [],
     calls: [],
-    seq: { booking: 0 },
+    contacts: [],
+    apiKeys: [],
+    webhooks: [],
+    deliveries: [],
+    events: [],
+    seq: { booking: 0, contact: 0, webhook: 0, delivery: 0, event: 0 },
   };
 }
 
@@ -69,7 +90,13 @@ function session(req, res) {
     SESSIONS.delete(sid);
     SESSIONS.set(sid, db);
   }
+  db._sid = sid;
   return db;
+}
+
+// Send an event to webhooks. The caller does not wait for the delivery.
+function emit(db, type, data) {
+  emitEvent(db, type, data).catch(() => {});
 }
 
 function now() {
@@ -99,6 +126,12 @@ function publicState(db) {
     areas: AREAS,
     bookings: db.bookings,
     calls: db.calls,
+    api: {
+      keys: db.apiKeys.map(publicKey),
+      webhooks: db.webhooks.map(publicWebhook),
+      deliveries: db.deliveries.slice(0, 25),
+      events: WEBHOOK_EVENTS,
+    },
   };
 }
 
@@ -246,6 +279,7 @@ app.post("/api/calls", (req, res) => {
     summary: "",
   };
   db.calls.unshift(call);
+  emit(db, "call.started", { callId: call.id, from: call.from, to: call.to, startedAt: call.startedAt });
   res.status(201).json({ callId: call.id, state: publicState(db) });
 });
 
@@ -258,6 +292,8 @@ app.post("/api/calls/:id/messages", async (req, res) => {
   if (!text) return res.status(400).json({ error: "Type what the caller says." });
 
   call.turns.push({ role: "caller", text, at: now() });
+  const bookingsBefore = db.bookings.length;
+  const hadMessage = !!call.message;
   const out = handleMessage(call, text, {
     business: db.business,
     agent: db.agent,
@@ -285,6 +321,12 @@ app.post("/api/calls/:id/messages", async (req, res) => {
       call.messageReason = null;
     }
   }
+  for (const booking of db.bookings.slice(bookingsBefore)) {
+    emit(db, "booking.created", { booking, callId: call.id, source: "call" });
+  }
+  if (call.message && !hadMessage) {
+    emit(db, "message.taken", { callId: call.id, message: call.message, at: now() });
+  }
   call.toolCalls.push(...out.toolCalls);
   call.turns.push({ role: "agent", text: reply, at: now() });
   res.json({ reply, toolCalls: out.toolCalls, state: publicState(db) });
@@ -300,13 +342,261 @@ app.post("/api/calls/:id/end", (req, res) => {
   call.summary = summarizeCall(call);
   call.stage = "idle";
   call.pending = null;
+  emit(db, "call.ended", {
+    callId: call.id,
+    from: call.from,
+    to: call.to,
+    startedAt: call.startedAt,
+    endedAt: call.endedAt,
+    summary: call.summary,
+    booking: call.booking,
+    message: call.message,
+    transferred: call.transferred,
+  });
   res.json({ state: publicState(db) });
 });
 
 app.post("/api/reset", (req, res) => {
   const db = session(req, res);
+  for (const k of db.apiKeys) KEYS.delete(k.hash);
   Object.assign(db, fresh());
   res.json({ state: publicState(db) });
+});
+
+// ---------- API keys and webhooks (set up from the page) ----------
+
+app.get("/api/keys", (req, res) => {
+  const db = session(req, res);
+  res.json({ keys: db.apiKeys.map(publicKey) });
+});
+
+app.post("/api/keys", (req, res) => {
+  const db = session(req, res);
+  if (db.apiKeys.length >= 5) {
+    return res.status(409).json({ error: "You already have 5 API keys. Revoke one first." });
+  }
+  const { key, record } = newApiKey(req.body?.label);
+  db.apiKeys.push(record);
+  KEYS.set(record.hash, { sid: db._sid });
+  res.status(201).json({ key, apiKey: publicKey(record), state: publicState(db) });
+});
+
+app.delete("/api/keys/:id", (req, res) => {
+  const db = session(req, res);
+  const i = db.apiKeys.findIndex((k) => k.id === req.params.id);
+  if (i < 0) return res.status(404).json({ error: "API key not found." });
+  const [record] = db.apiKeys.splice(i, 1);
+  KEYS.delete(record.hash);
+  res.json({ state: publicState(db) });
+});
+
+app.get("/api/webhooks", (req, res) => {
+  const db = session(req, res);
+  res.json({
+    webhooks: db.webhooks.map(publicWebhook),
+    deliveries: db.deliveries.slice(0, 50),
+    events: WEBHOOK_EVENTS,
+  });
+});
+
+app.post("/api/webhooks", (req, res) => {
+  const db = session(req, res);
+  const out = addWebhook(db, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  res.status(201).json({ webhook: publicWebhook(out.webhook), secret: out.webhook.secret, state: publicState(db) });
+});
+
+app.delete("/api/webhooks/:id", (req, res) => {
+  const db = session(req, res);
+  const i = db.webhooks.findIndex((w) => w.id === req.params.id);
+  if (i < 0) return res.status(404).json({ error: "Webhook not found." });
+  db.webhooks.splice(i, 1);
+  res.json({ state: publicState(db) });
+});
+
+app.post("/api/webhooks/:id/test", async (req, res) => {
+  const db = session(req, res);
+  const webhook = db.webhooks.find((w) => w.id === req.params.id);
+  if (!webhook) return res.status(404).json({ error: "Webhook not found." });
+  const event = {
+    id: `evt-${++db.seq.event}`,
+    type: "webhook.test",
+    createdAt: now(),
+    data: { message: "Test ping from Ringline.", business: db.business?.name || null },
+  };
+  db.events.push(event);
+  const delivery = await deliverWebhook(db, webhook, event);
+  res.json({ delivery, state: publicState(db) });
+});
+
+// ---------- CRM API (for other apps: key in Authorization: Bearer rl_…) ----------
+
+function apiAuth(req, res, next) {
+  const header = String(req.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const raw = header || String(req.get("x-api-key") || "").trim();
+  if (!raw) {
+    return res.status(401).json({ error: "Add an API key: Authorization: Bearer rl_… (create one in the page, under Connect your CRM)." });
+  }
+  const hash = hashKey(raw);
+  const entry = KEYS.get(hash);
+  const db = entry ? SESSIONS.get(entry.sid) : null;
+  const record = db?.apiKeys?.find((k) => k.hash === hash);
+  if (!record) return res.status(401).json({ error: "This API key is not valid. Create a new key in the page." });
+  const minute = Math.floor(Date.now() / 60000);
+  const rate = API_RATE.get(hash);
+  if (!rate || rate.minute !== minute) API_RATE.set(hash, { minute, count: 1 });
+  else if (++rate.count > API_LIMIT_PER_MIN) {
+    res.setHeader("Retry-After", "60");
+    return res.status(429).json({ error: "Too many requests. The limit is 120 a minute." });
+  }
+  record.lastUsedAt = now();
+  req.apiDb = db;
+  next();
+}
+
+function intLimit(value, fallback = 50, max = 100) {
+  const n = Number.parseInt(String(value || ""), 10);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(max, n);
+}
+
+app.get("/api/v1/me", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  res.json({
+    data: {
+      business: db.business,
+      number: db.number,
+      agent: db.agent ? { assistantName: db.agent.assistantName, greeting: db.agent.greeting } : null,
+    },
+  });
+});
+
+app.get("/api/v1/contacts", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const limit = intLimit(req.query.limit);
+  const all = [...db.contacts].reverse();
+  res.json({ contacts: all.slice(0, limit), count: db.contacts.length });
+});
+
+app.post("/api/v1/contacts", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const out = upsertContact(db, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  emit(db, out.created ? "contact.created" : "contact.updated", { contact: out.contact, source: "api" });
+  res.status(out.created ? 201 : 200).json({ contact: out.contact, created: out.created });
+});
+
+app.get("/api/v1/contacts/:id", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const contact = db.contacts.find((c) => c.id === req.params.id);
+  if (!contact) return res.status(404).json({ error: "Contact not found." });
+  res.json({ contact });
+});
+
+app.patch("/api/v1/contacts/:id", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const contact = db.contacts.find((c) => c.id === req.params.id);
+  if (!contact) return res.status(404).json({ error: "Contact not found." });
+  const b = req.body || {};
+  if (b.name !== undefined) contact.name = String(b.name).trim().slice(0, 80) || contact.name;
+  if (b.phone !== undefined) {
+    const raw = String(b.phone || "").trim();
+    const phone = raw ? normalizePhone(raw) : null;
+    if (raw && !phone) {
+      return res.status(400).json({ error: "The phone number is not valid. Use 10 digits, for example 732-555-0101." });
+    }
+    contact.phone = phone;
+  }
+  if (b.email !== undefined) {
+    const email = String(b.email || "").trim().toLowerCase().slice(0, 120);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "The email address is not valid." });
+    }
+    contact.email = email || null;
+  }
+  if (Array.isArray(b.tags)) {
+    contact.tags = [...new Set(b.tags.map((t) => String(t).trim().slice(0, 30)).filter(Boolean))].slice(0, 12);
+  }
+  if (b.notes !== undefined) contact.notes = String(b.notes || "").slice(0, 2000);
+  contact.updatedAt = now();
+  emit(db, "contact.updated", { contact, source: "api" });
+  res.json({ contact });
+});
+
+app.get("/api/v1/bookings", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const limit = intLimit(req.query.limit);
+  let list = [...db.bookings].reverse();
+  if (req.query.from) list = list.filter((x) => x.day >= String(req.query.from).slice(0, 10));
+  if (req.query.to) list = list.filter((x) => x.day <= String(req.query.to).slice(0, 10));
+  if (req.query.status) list = list.filter((x) => (x.status || "booked") === String(req.query.status));
+  res.json({ bookings: list.slice(0, limit), count: list.length });
+});
+
+app.post("/api/v1/bookings", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const out = bookFromApi(db, req.body);
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  emit(db, "booking.created", { booking: out.booking, source: "api" });
+  res.status(201).json({ booking: out.booking });
+});
+
+app.get("/api/v1/bookings/:id", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const booking = db.bookings.find((x) => x.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: "Booking not found." });
+  res.json({ booking });
+});
+
+app.patch("/api/v1/bookings/:id", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const booking = db.bookings.find((x) => x.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: "Booking not found." });
+  const status = String(req.body?.status || "");
+  if (status !== "cancelled") {
+    return res.status(400).json({ error: "Only status \"cancelled\" can be set here, for example { \"status\": \"cancelled\" }." });
+  }
+  if ((booking.status || "booked") === "cancelled") {
+    return res.status(409).json({ error: "This booking is already cancelled." });
+  }
+  booking.status = "cancelled";
+  booking.cancelledAt = now();
+  emit(db, "booking.cancelled", { booking, source: "api" });
+  res.json({ booking });
+});
+
+app.get("/api/v1/calls", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const limit = intLimit(req.query.limit, 20);
+  const list = db.calls.slice(0, limit).map((c) => ({
+    id: c.id,
+    status: c.status,
+    from: c.from,
+    to: c.to,
+    startedAt: c.startedAt,
+    endedAt: c.endedAt,
+    summary: c.summary,
+    booking: c.booking,
+    message: c.message,
+    transferred: c.transferred,
+  }));
+  res.json({ calls: list, count: db.calls.length });
+});
+
+app.get("/api/v1/calls/:id", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const call = db.calls.find((c) => c.id === req.params.id);
+  if (!call) return res.status(404).json({ error: "Call not found." });
+  res.json({ call });
+});
+
+app.get("/api/v1/messages", apiAuth, (req, res) => {
+  const db = req.apiDb;
+  const limit = intLimit(req.query.limit, 50);
+  const list = db.calls
+    .filter((c) => c.message)
+    .map((c) => ({ callId: c.id, ...c.message, at: c.endedAt || c.startedAt }));
+  res.json({ messages: list.slice(0, limit), count: list.length });
 });
 
 app.use("/api", (req, res) => {
