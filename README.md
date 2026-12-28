@@ -21,6 +21,8 @@ Try the quick chips: "Book a haircut", "What are your hours?", "How much is a ha
 
 **Caller voice:** in a test call, click **Speak** and talk into your microphone. The browser turns your words into text and the call goes on as usual. Ava speaks her reply if "Hear Ava" is on, then the mic opens again for the next line. Click **Mic on** to stop. Speak needs Chrome, Edge or Safari; other browsers show a note and you type instead.
 
+**Accounts and profiles:** the page opens on a sign-up screen (name, email, password). After sign-up the owner sets up their own profile: full name, business name, role, phone and city. Each account keeps its own business, number, calendar, calls, API keys and webhooks, so signing in on another browser brings the same data back. The top bar shows Profile (edit details, change password) and Sign out. A visitor can still click **Try the demo without an account**; if they sign up later, that demo moves into the new account. In demo mode accounts live in memory and reset on restart, and passwords are stored only as salted hashes.
+
 **CRM API and webhooks:** in the **Connect your CRM** card on the page, create an API key and add a webhook URL. Another app can then read bookings, calls and messages, add contacts, and book times with the key, and Ringline sends a signed webhook to your URL when a booking, call, message or contact changes. Full guide with curl examples: [`docs/API.md`](docs/API.md).
 
 ## Quick start
@@ -52,7 +54,7 @@ The Free plan sleeps after 15 minutes with no visitors and wakes in about a minu
 
 `GET /api/health` returns `{ "ok": true }`. Render uses it to check the app is up.
 
-Tests (agent engine, calendar rules, AI answers, CRM API and webhooks):
+Tests (agent engine, calendar rules, AI answers, CRM API, webhooks and accounts):
 
 ```bash
 npm test
@@ -117,18 +119,26 @@ Every tool call is logged on the call.
 | File | What it holds |
 |---|---|
 | `server.js` | Express 5 API, in-memory store, serves the built page |
+| `accounts.js` | Accounts: sign up, sign in, sign-in tokens, each account's own profile, password change |
 | `agent.js` | Agent config (greeting, prompt, rules), calendar slots, the rule-based conversation, call summary |
 | `ai.js` | Optional AI answers for open questions (OpenAI-compatible API; off when no key; tries a list of models in order) |
 | `crm.js` | CRM layer: API keys, contacts, bookings from outside, webhooks (signing, delivery, retries) |
-| `src/App.jsx` | The one-page app: form, agent card, number picker, test call, calendar, call history, Connect your CRM card |
+| `src/App.jsx` | The one-page app: sign-up and sign-in, profile card, form, agent card, number picker, test call, calendar, call history, Connect your CRM card |
 | `src/App.css` | Plain CSS |
 | `test/agent.test.js` | Node tests for the engine, slot rules and AI answers |
 | `test/crm.test.js` | Node tests for contacts, API bookings, signatures and webhook delivery |
+| `test/accounts.test.js` | Node tests for sign up, sign in, tokens, profile and password change |
 | `docs/API.md` | API and webhook guide for developers (auth, endpoints, events, signature check, curl examples) |
 
 ## API
 
-- `GET /api/state` — everything the page needs
+- `GET /api/state` — everything the page needs (includes `account` when signed in)
+- `POST /api/auth/signup` — `{ name, email, password }`; makes an account and signs in
+- `POST /api/auth/login` — `{ email, password }`; signs in
+- `POST /api/auth/logout` — signs out and clears the cookie
+- `GET /api/auth/me` — the signed-in account, or `null`
+- `PATCH /api/account/profile` — save name, phone, company, role, city
+- `POST /api/account/password` — `{ current, next }`; changes the password
 - `POST /api/business` — validate the form, create the business and agent config
 - `GET /api/numbers?area=201` — available demo numbers for an area
 - `POST /api/numbers/claim` — assign a number to the business
@@ -149,13 +159,13 @@ CRM API (send `Authorization: Bearer rl_…`):
 
 Webhook events: `call.started`, `call.ended`, `booking.created`, `booking.cancelled`, `message.taken`, `contact.created`, `contact.updated`. Each webhook POST carries `X-Ringline-Event`, `X-Ringline-Delivery` and `X-Ringline-Signature: sha256=<hmac of the raw body>`. A failed delivery is tried once more. Webhooks go only to public addresses. API limit: 120 requests a minute per key.
 
-Each visitor has their own demo. The page sends an `x-ringline-session` header (or the `rl_sid` cookie) to pick the demo state.
+Each visitor has their own demo. The page sends an `x-ringline-session` header (or the `rl_sid` cookie) to pick the demo state. A signed-in account keeps the sign-in token in an HttpOnly `rl_auth` cookie (7 days) and uses its own data instead of the browser demo. A password needs 8 characters or more. A new signup moves the visitor's current demo (business, number, keys) into the account. `POST /api/reset` clears the demo but keeps the account and profile.
 
 ## Limits (on purpose, for v1)
 
 - No real calls, SMS, WhatsApp, web chat or email yet.
 - No Google Calendar, Calendly or CRM connectors yet.
-- No accounts, database or billing yet. Each visitor has their own demo in memory; a restart wipes all demos, API keys and webhooks. The server keeps the newest 500 demos and drops the oldest.
+- Accounts are in memory only (demo): no email check, no password reset by email, no database and no billing yet. A restart wipes all accounts, profiles, demos, API keys and webhooks. The server keeps the newest 500 demos and 500 accounts and drops the oldest.
 - The demo reserves the fictional 555-01xx range for numbers. Never use real phone numbers in examples.
 - Legal lines: the agent says it is an AI assistant and that the call is recorded when the boxes are on. Keep them on for real calls in places that require it.
 - No medical or legal advice and no payments by phone.
