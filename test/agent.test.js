@@ -334,7 +334,7 @@ test("the AI stops at the first model that answers", async () => {
   assert.deepEqual(asked, ["first-model"]);
 });
 
-test("OpenRouter calls ask for low reasoning effort so short answers are not empty", async () => {
+test("OpenRouter calls turn thinking off so short answers are not empty", async () => {
   const b = makeBusiness();
   const agent = buildAgentConfig(b);
   const { call, say } = session(b, MON);
@@ -359,7 +359,7 @@ test("OpenRouter calls ask for low reasoning effort so short answers are not emp
     fetchImpl: fakeFetch,
   });
   assert.equal(reply, "Yes.");
-  assert.deepEqual(body.reasoning, { effort: "low", exclude: true });
+  assert.deepEqual(body.reasoning, { effort: "none", exclude: true });
   assert.equal(body.max_tokens, 500);
 });
 
