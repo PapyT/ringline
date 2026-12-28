@@ -1031,3 +1031,39 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* accounts: sign up, sign in, profile */
+.auth-card {
+  max-width: 560px;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-dark);
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.account-chip {
+  font-size: 13px;
+  font-weight: 650;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
