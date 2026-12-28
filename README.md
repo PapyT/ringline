@@ -95,7 +95,9 @@ OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https:/
 nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3-ultra-550b-a55b:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,prime-intellect/intellect-4:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,~z-ai/glm-latest:free,recursive/flint-v1.1:free,~recursive/flint-latest:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,scaledown/toolcall:free,liquid/lfm-3-1.7b:free
 ```
 
-`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first. The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
+`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first and keep the list short (2 or 3 ids).
+
+Many free models think before they answer, and the thinking uses the same `max_tokens` budget as the answer. Ringline sends `max_tokens: 500` (a ceiling, not a spend) and, for OpenRouter addresses, `reasoning: { effort: "low", exclude: true }`, so the model gives a short answer instead of an empty one. A 200 reply with no text shows as `empty reply` in `aiTry`.
 
 The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 

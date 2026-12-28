@@ -55,6 +55,20 @@ export function buildAiMessages(prompt, call, text) {
 }
 
 async function askModel(config, model, messages, fetchImpl, timeoutMs) {
+  const isTimeout = (e) => {
+    const name = String(e?.name || "");
+    return name === "TimeoutError" || name === "AbortError";
+  };
+  // max_tokens is a ceiling, not a spend. Reasoning models count their thinking
+  // against it, so a small number gives an empty reply (finish_reason "length").
+  const body = {
+    model,
+    messages,
+    temperature: 0.3,
+    max_tokens: 500,
+  };
+  // OpenRouter: keep thinking short and out of the reply text.
+  if (/openrouter\.ai/.test(config.baseUrl)) body.reasoning = { effort: "low", exclude: true };
   let res;
   try {
     res = await fetchImpl(`${config.baseUrl}/chat/completions`, {
@@ -63,24 +77,18 @@ async function askModel(config, model, messages, fetchImpl, timeoutMs) {
         Authorization: `Bearer ${config.key}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.3,
-        max_tokens: 160,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    const name = String(e?.name || "");
-    return { reply: null, reason: name === "TimeoutError" || name === "AbortError" ? "timeout" : "network error" };
+    return { reply: null, reason: isTimeout(e) ? "timeout" : "network error" };
   }
   if (!res?.ok) return { reply: null, reason: `HTTP ${res?.status || "error"}` };
   let data;
   try {
     data = await res.json();
-  } catch {
-    return { reply: null, reason: "bad JSON" };
+  } catch (e) {
+    return { reply: null, reason: isTimeout(e) ? "timeout" : "bad JSON" };
   }
   const reply = String(data?.choices?.[0]?.message?.content || "")
     .replace(/\s+/g, " ")
