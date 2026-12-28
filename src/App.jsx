@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
+import { AuthCard, ProfileCard } from "./Accounts.jsx";
+import CrmCard from "./CrmCard.jsx";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -129,18 +131,17 @@ export default function App() {
   const thinkingRef = useRef(false);
   const sendRef = useRef(null);
   const bottomRef = useRef(null);
-  const [keyLabel, setKeyLabel] = useState("");
-  const [newKey, setNewKey] = useState(null);
-  const [hookUrl, setHookUrl] = useState("");
-  const [hookEvents, setHookEvents] = useState(["*"]);
-  const [newSecret, setNewSecret] = useState(null);
-  const [copied, setCopied] = useState("");
+  const [showProfile, setShowProfile] = useState(false);
+  const [guest, setGuest] = useState(false);
+  const [authStart, setAuthStart] = useState("signup");
 
   useEffect(() => {
     api("/api/state")
       .then(setState)
       .catch((e) => setError(e.message));
   }, []);
+
+  const account = state?.account || null;
 
   const active = state?.calls?.find((c) => c.status === "active") || null;
   const ended = state?.calls?.filter((c) => c.status === "ended") || [];
@@ -346,49 +347,31 @@ export default function App() {
   }
   sendRef.current = send;
 
-  const createKey = () =>
-    run("key", async () => {
-      const data = await api("/api/keys", { label: keyLabel });
-      setState(data.state);
-      setNewKey({ key: data.key, label: data.apiKey.label });
-      setKeyLabel("");
-    });
-
-  const revokeKey = (id) =>
-    run("key", async () => {
-      const data = await api(`/api/keys/${id}`, undefined, "DELETE");
-      setState(data.state);
-    });
-
-  const removeHook = (id) =>
-    run("hook", async () => {
-      const data = await api(`/api/webhooks/${id}`, undefined, "DELETE");
-      setState(data.state);
-    });
-
-  const testHook = (id) =>
-    run(`test-${id}`, async () => {
-      const data = await api(`/api/webhooks/${id}/test`, {});
-      setState(data.state);
-    });
-
-  function toggleHookEvent(ev) {
-    setHookEvents((list) => {
-      if (ev === "*") return ["*"];
-      const base = list.filter((x) => x !== "*");
-      const next = base.includes(ev) ? base.filter((x) => x !== ev) : [...base, ev];
-      return next.length ? next : ["*"];
-    });
+  function signedIn(nextState) {
+    setState(nextState);
+    setGuest(false);
   }
 
-  async function copyText(text, tag) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(tag);
-      setTimeout(() => setCopied(""), 1500);
-    } catch {
-      setError("Copy failed. Select the text and copy it yourself.");
-    }
+  function savedProfile(nextState) {
+    setState(nextState);
+    setShowProfile(false);
+  }
+
+  const signOut = () =>
+    run("auth", async () => {
+      stopListening();
+      if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+      const data = await api("/api/auth/logout", {});
+      setState(data.state);
+      setShowProfile(false);
+      setGuest(false);
+      setEditing(false);
+      setNumbers(null);
+    });
+
+  function tryGuest() {
+    setError("");
+    setGuest(true);
   }
 
   const reset = () =>
@@ -443,11 +426,9 @@ export default function App() {
     setForm((f) => ({ ...f, services: f.services.filter((_, j) => j !== i) }));
 
   const week = weekFrom(state.today);
-  const apiKeys = state.api?.keys || [];
-  const webhooks = state.api?.webhooks || [];
-  const deliveries = state.api?.deliveries || [];
-  const hookEventList = state.api?.events || [];
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+  const canUse = !!account || guest;
+  const profileOpen = !!account && (showProfile || !account.profileDone);
   const lastEnded = ended[0] || null;
   const pendingSlots =
     active?.stage === "booking_slot" && active.pending?.purpose === "book" ? active.pending.labels || [] : null;
@@ -469,10 +450,41 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-actions">
-            <span className="demo-badge">Demo mode</span>
-            <button className="btn ghost small" onClick={reset} disabled={!!busy}>
-              Reset
-            </button>
+            {account ? (
+              <>
+                <span className="account-chip" title={account.email}>
+                  {account.name}
+                </span>
+                <button className="btn ghost small" type="button" onClick={() => setShowProfile((v) => !v)}>
+                  Profile
+                </button>
+                <button className="btn ghost small" type="button" onClick={signOut} disabled={!!busy}>
+                  Sign out
+                </button>
+              </>
+            ) : guest ? (
+              <>
+                <span className="demo-badge">Demo mode</span>
+                <button
+                  className="btn ghost small"
+                  type="button"
+                  onClick={() => {
+                    setGuest(false);
+                    setAuthStart("signin");
+                    setError("");
+                  }}
+                >
+                  Sign in
+                </button>
+              </>
+            ) : (
+              <span className="demo-badge">Demo mode</span>
+            )}
+            {canUse && (
+              <button className="btn ghost small" onClick={reset} disabled={!!busy}>
+                Reset
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -499,7 +511,18 @@ export default function App() {
           </div>
         )}
 
-        {showForm && (
+        {!canUse && <AuthCard initialMode={authStart} onAuthed={signedIn} onGuest={tryGuest} />}
+
+        {canUse && profileOpen && account && (
+          <ProfileCard
+            key={account.id}
+            account={account}
+            onSaved={savedProfile}
+            onClose={() => setShowProfile(false)}
+          />
+        )}
+
+        {canUse && showForm && (
           <section className="card">
             <div className="kicker">Step 1 · Business profile</div>
             <h2>Tell us about your business</h2>
@@ -665,7 +688,7 @@ export default function App() {
           </section>
         )}
 
-        {business && !editing && agent && (
+        {canUse && business && !editing && agent && (
           <section className="card">
             <div className="card-head">
               <div>
@@ -711,7 +734,7 @@ export default function App() {
           </section>
         )}
 
-        {business && !editing && (
+        {canUse && business && !editing && (
           <section className="card">
             <div className="kicker">Step 3 · Phone number</div>
             <h2>{number ? `Your number: ${number.display}` : "Get a phone number for your agent"}</h2>
@@ -767,7 +790,7 @@ export default function App() {
           </section>
         )}
 
-        {business && !editing && number && (
+        {canUse && business && !editing && number && (
           <>
             <div className="two-col">
               <section className="card call-card">
@@ -970,207 +993,14 @@ export default function App() {
           </>
         )}
 
-        {business && !editing && (
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <div className="kicker">Connect your CRM</div>
-                <h2>API and webhooks</h2>
-              </div>
-              <a
-                className="btn ghost small"
-                href="https://github.com/elinas0/ringline/blob/main/docs/API.md"
-                target="_blank"
-                rel="noreferrer"
-              >
-                API guide
-              </a>
-            </div>
-            <p className="lead">
-              Your CRM or another app can read bookings, calls and messages, add contacts, and book
-              times. Ringline can also send a signed webhook to your URL when something happens.
-            </p>
-            <div className="dev-cols">
-              <div>
-                <div className="label">API keys</div>
-                {apiKeys.length === 0 ? (
-                  <p className="hint">No key yet. Create one for your CRM.</p>
-                ) : (
-                  <ul className="key-list">
-                    {apiKeys.map((k) => (
-                      <li key={k.id}>
-                        <div>
-                          <b>{k.label}</b> <code>…{k.hint}</code>{" "}
-                          <span className="muted small">
-                            {k.lastUsedAt ? `last used ${new Date(k.lastUsedAt).toLocaleTimeString()}` : "not used yet"}
-                          </span>
-                        </div>
-                        <button className="btn ghost small" onClick={() => revokeKey(k.id)} disabled={!!busy}>
-                          Revoke
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <form
-                  className="hook-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    createKey();
-                  }}
-                >
-                  <label className="field">
-                    <span>Key name</span>
-                    <input
-                      value={keyLabel}
-                      onChange={(e) => setKeyLabel(e.target.value)}
-                      placeholder="HubSpot"
-                      maxLength={40}
-                    />
-                  </label>
-                  <button className="btn primary small" type="submit" disabled={!!busy}>
-                    {busy === "key" ? "Creating…" : "Create API key"}
-                  </button>
-                </form>
-                {newKey && (
-                  <div className="secret-box">
-                    <b>Copy this key now. Ringline shows it once.</b>
-                    <div className="code-row">
-                      <code>{newKey.key}</code>
-                      <button className="btn ghost small" type="button" onClick={() => copyText(newKey.key, "key")}>
-                        {copied === "key" ? "Copied" : "Copy"}
-                      </button>
-                    </div>
-                    <p className="hint">
-                      Example: <code>curl -H &quot;Authorization: Bearer {newKey.key}&quot; {baseUrl}/api/v1/bookings</code>
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div className="label">Webhooks</div>
-                {webhooks.length === 0 ? (
-                  <p className="hint">No webhook yet. Add the URL your CRM gives you.</p>
-                ) : (
-                  <ul className="key-list">
-                    {webhooks.map((w) => (
-                      <li key={w.id}>
-                        <div>
-                          <b>{w.url}</b>
-                        </div>
-                        <div className="muted small">
-                          {w.events.includes("*") ? "All events" : w.events.join(", ")} · secret {w.secretHint}
-                        </div>
-                        <div className="row-actions">
-                          <button
-                            className="btn ghost small"
-                            onClick={() => testHook(w.id)}
-                            disabled={!!busy}
-                          >
-                            {busy === `test-${w.id}` ? "Sending…" : "Send test"}
-                          </button>
-                          <button className="btn ghost small" onClick={() => removeHook(w.id)} disabled={!!busy}>
-                            Delete
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <form
-                  className="hook-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    run("hook", async () => {
-                      const data = await api("/api/webhooks", { url: hookUrl, events: hookEvents });
-                      setState(data.state);
-                      setNewSecret({ secret: data.secret, url: data.webhook.url });
-                      setHookUrl("");
-                    });
-                  }}
-                >
-                  <label className="field">
-                    <span>Webhook URL</span>
-                    <input
-                      value={hookUrl}
-                      onChange={(e) => setHookUrl(e.target.value)}
-                      placeholder="https://crm.example.com/hooks/ringline"
-                      maxLength={500}
-                    />
-                  </label>
-                  <div className="field">
-                    <span>Send me these events</span>
-                    <div className="chips">
-                      <button
-                        type="button"
-                        className={`chip ${hookEvents.includes("*") ? "on" : ""}`}
-                        aria-pressed={hookEvents.includes("*")}
-                        onClick={() => toggleHookEvent("*")}
-                      >
-                        All events
-                      </button>
-                      {hookEventList.map((ev) => (
-                        <button
-                          type="button"
-                          key={ev}
-                          className={`chip ${hookEvents.includes(ev) ? "on" : ""}`}
-                          aria-pressed={hookEvents.includes(ev)}
-                          onClick={() => toggleHookEvent(ev)}
-                        >
-                          {ev}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <button className="btn primary small" type="submit" disabled={!!busy || !hookUrl.trim()}>
-                    {busy === "hook" ? "Adding…" : "Add webhook"}
-                  </button>
-                </form>
-                {newSecret && (
-                  <div className="secret-box">
-                    <b>Copy this signing secret now. Ringline shows it once.</b>
-                    <div className="code-row">
-                      <code>{newSecret.secret}</code>
-                      <button
-                        className="btn ghost small"
-                        type="button"
-                        onClick={() => copyText(newSecret.secret, "secret")}
-                      >
-                        {copied === "secret" ? "Copied" : "Copy"}
-                      </button>
-                    </div>
-                    <p className="hint">
-                      Ringline signs every webhook body with this secret in the <code>X-Ringline-Signature</code> header
-                      (HMAC-SHA256).
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-            {deliveries.length > 0 && (
-              <div className="deliveries">
-                <div className="label">Recent webhook deliveries</div>
-                <ul className="key-list">
-                  {deliveries.slice(0, 5).map((d) => (
-                    <li key={d.id}>
-                      <div>
-                        <code>{d.event}</code> → {d.url}{" "}
-                        <span className={d.status === "ok" ? "ok" : "bad"}>
-                          {d.status === "ok" ? `sent (${d.httpStatus})` : `failed (${d.error})`}
-                        </span>{" "}
-                        <span className="muted small">{new Date(d.at).toLocaleTimeString()}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p className="hint">
-              Demo limit: keys and webhooks belong to this browser&apos;s demo and reset when the server restarts.
-              The API allows 120 requests a minute per key. Webhooks go only to public addresses.
-            </p>
-          </section>
+        {canUse && business && !editing && (
+          <CrmCard
+            key={`${account?.id || "guest"}-${business.createdAt || ""}`}
+            state={state}
+            baseUrl={baseUrl}
+            onState={setState}
+            onError={setError}
+          />
         )}
 
         <footer className="foot">
