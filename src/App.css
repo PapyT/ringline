@@ -1043,6 +1043,10 @@ textarea {
   margin-top: 14px;
 }
 
+.auth-alert {
+  margin-top: 12px;
+}
+
 .link-btn {
   background: none;
   border: 0;
