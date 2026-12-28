@@ -7,7 +7,7 @@
 
 const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 const DEFAULT_MODEL = "gemini-3.8-flash";
-export const MAX_MODELS = 5;
+export const MAX_MODELS = 20;
 
 export const AI_RULES = [
   "You are on a live phone call. Answer in 1 or 2 short sentences, in plain spoken English.",

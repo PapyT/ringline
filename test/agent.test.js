@@ -263,7 +263,10 @@ test("AI_MODEL accepts a list of models in order", () => {
   });
   assert.deepEqual(c.models, ["qwen/qwen3.7-flash", "deepseek/deepseek-flash-free"]);
   const many = aiConfig({ AI_API_KEY: "k", AI_MODEL: "a,b,c,d,e,f,g" });
-  assert.deepEqual(many.models, ["a", "b", "c", "d", "e"]);
+  assert.deepEqual(many.models, ["a", "b", "c", "d", "e", "f", "g"]);
+  const lots = aiConfig({ AI_API_KEY: "k", AI_MODEL: Array.from({ length: 25 }, (_, i) => `m${i + 1}`).join(",") });
+  assert.equal(lots.models.length, 20);
+  assert.equal(lots.models[19], "m20");
 });
 
 test("the AI moves to the next model when one hits its limit or fails", async () => {
