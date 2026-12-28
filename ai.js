@@ -67,8 +67,9 @@ async function askModel(config, model, messages, fetchImpl, timeoutMs) {
     temperature: 0.3,
     max_tokens: 500,
   };
-  // OpenRouter: keep thinking short and out of the reply text.
-  if (/openrouter\.ai/.test(config.baseUrl)) body.reasoning = { effort: "low", exclude: true };
+  // OpenRouter: turn thinking off (a phone reply is 1 or 2 short lines) and keep
+  // any thinking out of the reply text. Models that need thinking fail and are skipped.
+  if (/openrouter\.ai/.test(config.baseUrl)) body.reasoning = { effort: "none", exclude: true };
   let res;
   try {
     res = await fetchImpl(`${config.baseUrl}/chat/completions`, {
@@ -108,8 +109,8 @@ export async function answerWithAi({
   text,
   config,
   fetchImpl = globalThis.fetch,
-  timeoutMs = 12000,
-  perModelTimeoutMs = 4500,
+  timeoutMs = 15000,
+  perModelTimeoutMs = 6000,
   diag = null,
 }) {
   if (!config?.key) return null;

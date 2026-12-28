@@ -65,7 +65,7 @@ npm test
 | Voice | Browser speech (optional: "Hear Ava" reads replies, "Speak" hears the caller) | Voice platform |
 | Agent brain | Rule-based engine reading the form, plus a free AI model for open questions if a key is set | LLM with the generated prompt |
 | Calendar | Built-in, in memory | Built-in, then Google Calendar / Calendly |
-| Messages taken | Saved on the call | Saved + follow-up scheduler |
+| Messages taken | Saved on the call | Saved + followed up |
 
 The demo needs no API keys, so by default the agent is **rule based on purpose**. It handles a clear set of intents: book, price, hours, address, FAQ, talk to a person, take a message, greeting, bye. In live mode the same agent config (greeting, prompt, tools, rules) goes to the voice platform. The form, calendar, transcripts and API stay the same.
 
@@ -87,17 +87,17 @@ Groq's free plan has a small daily limit (about 100 requests a day, no card). Go
 
 BazaarLink (https://bazaarlink.ai/free) works too: set `AI_BASE_URL` to `https://api.bazaarlink.ai/v1` and `AI_MODEL` to `auto:free` (BazaarLink picks a free model), or to one free model such as `qwen/qwen3.7-flash`, `deepseek/deepseek-flash-free` or `nvidia/nemotron-3.5-lightning-free`. Get the key at https://bazaarlink.ai/keys. No card is needed. Its free models share 10 requests a minute and 60 units a day per account.
 
-To keep answers working when one model hits its limit or fails, give a list in order: `AI_MODEL` = `qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free`. Ringline asks the first model. If it errors, is slow, or has no free units left, Ringline asks the next one. If every model fails, Ava takes a message as before. Each model gets about 4.5 seconds, and the whole list has 12 seconds, so one slow model cannot hold up the call. The call record keeps the result for each model it tried in `aiTry` (for example `timeout`, `HTTP 429`, `ok`); check it in `/api/state` when AI answers do not show.
+To keep answers working when one model hits its limit or fails, give a list in order: `AI_MODEL` = `qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free`. Ringline asks the first model. If it errors, is slow, or has no free units left, Ringline asks the next one. If every model fails, Ava takes a message as before. Each model gets about 6 seconds, and the whole list has 15 seconds, so one slow model cannot hold up the call. The call record keeps the result for each model it tried in `aiTry` (for example `timeout`, `HTTP 429`, `ok`); check it in `/api/state` when AI answers do not show.
 
-OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https://openrouter.ai/api/v1` and `AI_MODEL` to free ids that end in `:free`. These were the 14 free ids on 28 Dec 2026, in a good order (best for short answers first):
+OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https://openrouter.ai/api/v1` and `AI_MODEL` to free ids that end in `:free`. These were the 14 free ids on 28 Dec 2026, in a good order (best for short answers first; `nvidia/nemotron-3-ultra-550b-a55b:free` gave HTTP 404 on a live check and was removed):
 
 ```
-nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3-ultra-550b-a55b:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,prime-intellect/intellect-4:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,~z-ai/glm-latest:free,recursive/flint-v1.1:free,~recursive/flint-latest:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,scaledown/toolcall:free,liquid/lfm-3-1.7b:free
+nvidia/nemotron-3.5-lightning:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,prime-intellect/intellect-4:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,~z-ai/glm-latest:free,recursive/flint-v1.1:free,~recursive/flint-latest:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,scaledown/toolcall:free,liquid/lfm-3-1.7b:free
 ```
 
 `openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first and keep the list short (2 or 3 ids).
 
-Many free models think before they answer, and the thinking uses the same `max_tokens` budget as the answer. Ringline sends `max_tokens: 500` (a ceiling, not a spend) and, for OpenRouter addresses, `reasoning: { effort: "low", exclude: true }`, so the model gives a short answer instead of an empty one. A 200 reply with no text shows as `empty reply` in `aiTry`.
+Many free models think before they answer, and the thinking uses the same `max_tokens` budget as the answer. Ringline sends `max_tokens: 500` (a ceiling, not a spend) and, for OpenRouter addresses, `reasoning: { effort: "none", exclude: true }`, so the model gives a short answer instead of an empty one. A 200 reply with no text shows as `empty reply` in `aiTry`.
 
 The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 
