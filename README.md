@@ -83,6 +83,8 @@ By default the agent needs no key. You can add one free AI key so Ava answers op
 
 Groq's free plan has a small daily limit (about 100 requests a day, no card). Google's free limits are shown in AI Studio.
 
+BazaarLink (https://bazaarlink.ai/free) works too: set `AI_BASE_URL` to `https://api.bazaarlink.ai/v1` and `AI_MODEL` to `auto:free` (BazaarLink picks a free model), or to one free model such as `qwen/qwen3.7-flash`, `deepseek/deepseek-flash-free` or `nvidia/nemotron-3.5-lightning-free`. Get the key at https://bazaarlink.ai/keys. No card is needed. Its free models share 10 requests a minute and 60 units a day per account.
+
 The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 
 ## Tools the agent can use
