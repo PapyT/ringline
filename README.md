@@ -87,7 +87,7 @@ Groq's free plan has a small daily limit (about 100 requests a day, no card). Go
 
 BazaarLink (https://bazaarlink.ai/free) works too: set `AI_BASE_URL` to `https://api.bazaarlink.ai/v1` and `AI_MODEL` to `auto:free` (BazaarLink picks a free model), or to one free model such as `qwen/qwen3.7-flash`, `deepseek/deepseek-flash-free` or `nvidia/nemotron-3.5-lightning-free`. Get the key at https://bazaarlink.ai/keys. No card is needed. Its free models share 10 requests a minute and 60 units a day per account.
 
-To keep answers working when one model hits its limit or fails, give a list in order: `AI_MODEL` = `qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free`. Ringline asks the first model. If it errors, is slow, or has no free units left, Ringline asks the next one. If every model fails, Ava takes a message as before. The whole list has 12 seconds.
+To keep answers working when one model hits its limit or fails, give a list in order: `AI_MODEL` = `qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free`. Ringline asks the first model. If it errors, is slow, or has no free units left, Ringline asks the next one. If every model fails, Ava takes a message as before. Each model gets about 4.5 seconds, and the whole list has 12 seconds, so one slow model cannot hold up the call. The call record keeps the result for each model it tried in `aiTry` (for example `timeout`, `HTTP 429`, `ok`); check it in `/api/state` when AI answers do not show.
 
 OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https://openrouter.ai/api/v1` and `AI_MODEL` to free ids that end in `:free`. These were the 14 free ids on 28 Dec 2026, in a good order (best for short answers first):
 

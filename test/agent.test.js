@@ -285,6 +285,7 @@ test("the AI moves to the next model when one hits its limit or fails", async ()
       { status: 200, headers: { "Content-Type": "application/json" } }
     );
   };
+  const diag = [];
   const reply = await answerWithAi({
     prompt: agent.prompt,
     call,
@@ -295,6 +296,7 @@ test("the AI moves to the next model when one hits its limit or fails", async ()
       AI_MODEL: "qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free",
     }),
     fetchImpl: fakeFetch,
+    diag,
   });
   assert.equal(reply, "Yes, we sell gift cards.");
   assert.deepEqual(asked, [
@@ -302,6 +304,10 @@ test("the AI moves to the next model when one hits its limit or fails", async ()
     "deepseek/deepseek-flash-free",
     "nvidia/nemotron-3.5-lightning-free",
   ]);
+  assert.deepEqual(
+    diag.map((d) => d.result),
+    ["HTTP 429", "network error", "ok"]
+  );
 });
 
 test("the AI stops at the first model that answers", async () => {
@@ -326,6 +332,53 @@ test("the AI stops at the first model that answers", async () => {
   });
   assert.equal(reply, "Yes.");
   assert.deepEqual(asked, ["first-model"]);
+});
+
+test("a slow model is skipped after its own time slice and the next model answers", async () => {
+  const b = makeBusiness();
+  const agent = buildAgentConfig(b);
+  const { call, say } = session(b, MON);
+  say("Do you sell gift cards?");
+  const asked = [];
+  const fakeFetch = (url, opts) => {
+    const model = JSON.parse(opts.body).model;
+    asked.push(model);
+    if (model === "slow-model") {
+      return new Promise((_, reject) => {
+        opts.signal.addEventListener("abort", () => {
+          const err = new Error("aborted");
+          err.name = "TimeoutError";
+          reject(err);
+        });
+      });
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({ choices: [{ message: { content: "Fast reply." } }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+  };
+  const diag = [];
+  const started = Date.now();
+  const reply = await answerWithAi({
+    prompt: agent.prompt,
+    call,
+    text: "Do you sell gift cards?",
+    config: aiConfig({ AI_API_KEY: "k", AI_MODEL: "slow-model,fast-model" }),
+    fetchImpl: fakeFetch,
+    timeoutMs: 5000,
+    perModelTimeoutMs: 80,
+    diag,
+  });
+  assert.equal(reply, "Fast reply.");
+  assert.deepEqual(asked, ["slow-model", "fast-model"]);
+  assert.ok(Date.now() - started < 1500);
+  assert.equal(diag.length, 2);
+  assert.equal(diag[0].model, "slow-model");
+  assert.equal(diag[0].result, "timeout");
+  assert.equal(diag[1].model, "fast-model");
+  assert.equal(diag[1].result, "ok");
 });
 
 test("when every model fails the AI returns null", async () => {
