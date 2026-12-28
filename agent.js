@@ -558,7 +558,11 @@ export function handleMessage(call, text, ctx) {
     return finish(`You're welcome${call.collected.name ? ", " + call.collected.name : ""}. Goodbye!`);
   }
 
-  return finish(startMessage("question the agent could not answer", "I'm not sure about that one. I can take a message and the team will call you back."));
+  // fallback: true tells the server that an AI model may answer this question instead.
+  return {
+    ...finish(startMessage("question the agent could not answer", "I'm not sure about that one. I can take a message and the team will call you back.")),
+    fallback: true,
+  };
 }
 
 export function summarizeCall(call) {

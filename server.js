@@ -11,10 +11,14 @@ import {
   parseHm,
   summarizeCall,
 } from "./agent.js";
+import { aiConfig, answerWithAi } from "./ai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+// Optional: set AI_API_KEY to let an AI model answer questions the rules do not cover.
+// With no key, the demo stays rule based and makes no network calls.
+const AI = aiConfig();
 
 app.use(express.json());
 
@@ -86,6 +90,7 @@ function publicState(db) {
   const d = new Date();
   return {
     demo: true,
+    ai: AI ? { enabled: true, model: AI.model } : { enabled: false },
     today: dayKey(d),
     now: d.toISOString(),
     business: db.business,
@@ -244,7 +249,7 @@ app.post("/api/calls", (req, res) => {
   res.status(201).json({ callId: call.id, state: publicState(db) });
 });
 
-app.post("/api/calls/:id/messages", (req, res) => {
+app.post("/api/calls/:id/messages", async (req, res) => {
   const db = session(req, res);
   const call = db.calls.find((c) => c.id === req.params.id);
   if (!call) return res.status(404).json({ error: "Call not found." });
@@ -260,9 +265,25 @@ app.post("/api/calls/:id/messages", (req, res) => {
     now: new Date(),
     nextBookingId: () => ++db.seq.booking,
   });
+  let reply = out.reply;
+  if (out.fallback && AI) {
+    const smart = await answerWithAi({
+      prompt: db.agent.prompt,
+      call,
+      text,
+      config: AI,
+    });
+    if (smart) {
+      // The AI answered, so the call stays as it was: no message prompt.
+      reply = smart;
+      call.stage = "idle";
+      call.pending = null;
+      call.messageReason = null;
+    }
+  }
   call.toolCalls.push(...out.toolCalls);
-  call.turns.push({ role: "agent", text: out.reply, at: now() });
-  res.json({ reply: out.reply, toolCalls: out.toolCalls, state: publicState(db) });
+  call.turns.push({ role: "agent", text: reply, at: now() });
+  res.json({ reply, toolCalls: out.toolCalls, state: publicState(db) });
 });
 
 app.post("/api/calls/:id/end", (req, res) => {
