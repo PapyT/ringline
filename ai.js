@@ -1,10 +1,13 @@
 // Optional AI answers for questions the rule engine cannot answer.
 // Off by default: with no key, no network call is made and the demo stays rule based.
 // Works with any OpenAI-compatible chat API (Google Gemini free tier by default;
-// Groq, OpenRouter and others work through AI_BASE_URL and AI_MODEL).
+// Groq, BazaarLink and others work through AI_BASE_URL and AI_MODEL).
+// AI_MODEL can hold several models, separated by commas. Ringline tries them in
+// order and moves to the next one when a model fails, is slow, or hits its limit.
 
 const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 const DEFAULT_MODEL = "gemini-3.8-flash";
+export const MAX_MODELS = 5;
 
 export const AI_RULES = [
   "You are on a live phone call. Answer in 1 or 2 short sentences, in plain spoken English.",
@@ -17,10 +20,16 @@ export const AI_RULES = [
 export function aiConfig(env = process.env) {
   const key = String(env.AI_API_KEY || "").trim();
   if (!key) return null;
+  const models = [...new Set(
+    String(env.AI_MODEL || DEFAULT_MODEL)
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean)
+  )].slice(0, MAX_MODELS);
   return {
     key,
     baseUrl: String(env.AI_BASE_URL || DEFAULT_BASE_URL).trim().replace(/\/+$/, ""),
-    model: String(env.AI_MODEL || DEFAULT_MODEL).trim(),
+    models,
   };
 }
 
@@ -45,10 +54,7 @@ export function buildAiMessages(prompt, call, text) {
   return messages;
 }
 
-// Returns a short reply, or null when the AI is off, slow, or fails.
-// The caller keeps the rule-based reply when this returns null.
-export async function answerWithAi({ prompt, call, text, config, fetchImpl = globalThis.fetch, timeoutMs = 9000 }) {
-  if (!config?.key) return null;
+async function askModel(config, model, messages, fetchImpl, timeoutMs) {
   let res;
   try {
     res = await fetchImpl(`${config.baseUrl}/chat/completions`, {
@@ -58,8 +64,8 @@ export async function answerWithAi({ prompt, call, text, config, fetchImpl = glo
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: config.model,
-        messages: buildAiMessages(prompt, call, text),
+        model,
+        messages,
         temperature: 0.3,
         max_tokens: 160,
       }),
@@ -81,4 +87,22 @@ export async function answerWithAi({ prompt, call, text, config, fetchImpl = glo
     .trim()
     .slice(0, 500);
   return reply || null;
+}
+
+// Returns a short reply, or null when the AI is off, slow, or fails on every model.
+// Models are tried in order, so a full daily limit or a dead model on one free
+// model does not stop the answers. The caller keeps the rule-based reply on null.
+export async function answerWithAi({ prompt, call, text, config, fetchImpl = globalThis.fetch, timeoutMs = 12000 }) {
+  if (!config?.key) return null;
+  const models = Array.isArray(config.models) ? config.models : config.model ? [config.model] : [];
+  if (!models.length) return null;
+  const messages = buildAiMessages(prompt, call, text);
+  const deadline = Date.now() + timeoutMs;
+  for (const model of models) {
+    const left = deadline - Date.now();
+    if (left < 1500) break;
+    const reply = await askModel(config, model, messages, fetchImpl, left);
+    if (reply) return reply;
+  }
+  return null;
 }

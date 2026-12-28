@@ -90,7 +90,7 @@ function publicState(db) {
   const d = new Date();
   return {
     demo: true,
-    ai: AI ? { enabled: true, model: AI.model } : { enabled: false },
+    ai: AI ? { enabled: true, model: AI.models[0], models: AI.models } : { enabled: false },
     today: dayKey(d),
     now: d.toISOString(),
     business: db.business,
