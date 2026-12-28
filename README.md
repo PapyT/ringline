@@ -123,7 +123,9 @@ Every tool call is logged on the call.
 | `agent.js` | Agent config (greeting, prompt, rules), calendar slots, the rule-based conversation, call summary |
 | `ai.js` | Optional AI answers for open questions (OpenAI-compatible API; off when no key; tries a list of models in order) |
 | `crm.js` | CRM layer: API keys, contacts, bookings from outside, webhooks (signing, delivery, retries) |
-| `src/App.jsx` | The one-page app: sign-up and sign-in, profile card, form, agent card, number picker, test call, calendar, call history, Connect your CRM card |
+| `src/App.jsx` | The one-page app: top bar, hero, business form, agent card, number picker, test call, calendar, call history |
+| `src/Accounts.jsx` | Sign-up and sign-in card, and the account's own profile card (details and password change) |
+| `src/CrmCard.jsx` | "Connect your CRM" card: API keys, webhooks and recent deliveries |
 | `src/App.css` | Plain CSS |
 | `test/agent.test.js` | Node tests for the engine, slot rules and AI answers |
 | `test/crm.test.js` | Node tests for contacts, API bookings, signatures and webhook delivery |
