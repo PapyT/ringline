@@ -2,6 +2,8 @@
 
 **Tell us about your business. Get a phone agent that answers calls and books jobs.**
 
+**Try it live:** https://ringline-spq9.onrender.com
+
 Ringline is a voice agent product for business owners, not developers. One short form builds the agent. The owner picks a phone number, the agent answers calls, books appointments on a built-in calendar, and the owner sees every transcript and every action.
 
 This repository is the **first demo**. It runs in demo mode with no keys and no cost.
@@ -34,7 +36,7 @@ The repo has a `render.yaml` blueprint, so Render can build and start the app wi
 1. Push this repo to GitHub (public).
 2. Sign in at [render.com](https://dashboard.render.com) with GitHub.
 3. Click **New → Blueprint**, pick this repo, and click **Apply**. Render reads `render.yaml` and creates a web service named `ringline`.
-4. When the deploy is green, Render gives a public link, for example `https://ringline.onrender.com` (the exact name depends on what is free).
+4. When the deploy is green, Render gives a public link, for example `https://ringline-spq9.onrender.com` (the name gets a short code if `ringline` is taken).
 
 Manual setup works too: **New → Web Service**, runtime Node, build command `npm install --include=dev && npm run build`, start command `npm start`, health check path `/api/health`, plan Free. (`--include=dev` keeps `vite` installed for the build when `NODE_ENV=production`.)
 
