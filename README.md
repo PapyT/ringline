@@ -61,11 +61,29 @@ npm test
 | Phone number | Made-up 555-01xx number | Telnyx API buys and assigns a number |
 | Calls | Caller types in the browser | Telnyx line → Retell AI or Vapi |
 | Voice | Browser speech (optional, "Hear Ava") | Voice platform |
-| Agent brain | Rule-based engine reading the form | LLM with the generated prompt |
+| Agent brain | Rule-based engine reading the form, plus a free AI model for open questions if a key is set | LLM with the generated prompt |
 | Calendar | Built-in, in memory | Built-in, then Google Calendar / Calendly |
 | Messages taken | Saved on the call | Saved + follow-up scheduler |
 
-The demo has no API keys, so the agent is **rule based on purpose**. It handles a clear set of intents: book, price, hours, address, FAQ, talk to a person, take a message, greeting, bye. In live mode the same agent config (greeting, prompt, tools, rules) goes to the voice platform. The form, calendar, transcripts and API stay the same.
+The demo needs no API keys, so by default the agent is **rule based on purpose**. It handles a clear set of intents: book, price, hours, address, FAQ, talk to a person, take a message, greeting, bye. In live mode the same agent config (greeting, prompt, tools, rules) goes to the voice platform. The form, calendar, transcripts and API stay the same.
+
+## Free AI answers (optional)
+
+By default the agent needs no key. You can add one free AI key so Ava answers open questions (anything the rules do not cover).
+
+1. Get a free key from Google AI Studio: https://aistudio.google.com/apikey (no card needed). The free tier may use your prompts to improve Google products, so do not put private data in the demo.
+2. On Render: open the **ringline** service, click **Environment**, add `AI_API_KEY` with your key, and save. Render restarts the app.
+3. In a test call, ask something the form does not cover, for example "Do you sell gift cards?". With the key, Ava answers in one or two short sentences from the business profile. Without the key, or if the AI call fails, Ava asks for a message as before.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `AI_API_KEY` | (none) | Turns AI answers on. With no key, the demo stays rule based and makes no outside calls |
+| `AI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Any OpenAI-compatible API. For Groq use `https://api.groq.com/openai/v1` |
+| `AI_MODEL` | `gemini-3.8-flash` | For the Groq free tier use `openai/gpt-oss-120b` |
+
+Groq's free plan has a small daily limit (about 100 requests a day, no card). Google's free limits are shown in AI Studio.
+
+The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 
 ## Tools the agent can use
 
@@ -82,6 +100,7 @@ Every tool call is logged on the call.
 |---|---|
 | `server.js` | Express 5 API, in-memory store, serves the built page |
 | `agent.js` | Agent config (greeting, prompt, rules), calendar slots, the rule-based conversation, call summary |
+| `ai.js` | Optional AI answers for open questions (OpenAI-compatible API; off when no key) |
 | `src/App.jsx` | The one-page app: form, agent card, number picker, test call, calendar, call history |
 | `src/App.css` | Plain CSS |
 | `test/agent.test.js` | Node tests for the engine and slot rules |

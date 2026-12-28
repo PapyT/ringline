@@ -9,6 +9,7 @@ import {
   slotsForDay,
   summarizeCall,
 } from "../agent.js";
+import { aiConfig, answerWithAi } from "../ai.js";
 
 // Monday 28 Dec 2026, 10:00 local time.
 const MON = new Date(2026, 11, 28, 10, 0, 0);
@@ -231,4 +232,79 @@ test("an unknown question falls back to a message, then a calendar has no fake b
   assert.equal(bookings.length, 0);
   assert.ok(out.toolCalls.some((t) => t.name === "take_message"));
   assert.match(summarizeCall(call), /Took a message for Jo/);
+});
+
+test("an unknown question is marked as a fallback so the AI can answer it", () => {
+  const b = makeBusiness();
+  const { say } = session(b, MON);
+  assert.equal(say("Do you do wedding parties?").fallback, true);
+  assert.equal(say("How much is a haircut?").fallback, undefined);
+});
+
+test("AI answers are off with no key and on with AI_API_KEY", () => {
+  assert.equal(aiConfig({}), null);
+  const gemini = aiConfig({ AI_API_KEY: "test-key" });
+  assert.equal(gemini.baseUrl, "https://generativelanguage.googleapis.com/v1beta/openai");
+  assert.equal(gemini.model, "gemini-3.8-flash");
+  const groq = aiConfig({
+    AI_API_KEY: "k",
+    AI_BASE_URL: "https://api.groq.com/openai/v1/",
+    AI_MODEL: "openai/gpt-oss-120b",
+  });
+  assert.equal(groq.baseUrl, "https://api.groq.com/openai/v1");
+  assert.equal(groq.model, "openai/gpt-oss-120b");
+});
+
+test("the AI call sends the business prompt and the caller line, and returns the reply", async () => {
+  const b = makeBusiness();
+  const agent = buildAgentConfig(b);
+  const { call, say } = session(b, MON);
+  say("Do you sell gift cards?");
+  let seen = null;
+  const fakeFetch = async (url, opts) => {
+    seen = { url, opts, body: JSON.parse(opts.body) };
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "  Yes, we sell gift cards.  " } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+  const reply = await answerWithAi({
+    prompt: agent.prompt,
+    call,
+    text: "Do you sell gift cards?",
+    config: aiConfig({ AI_API_KEY: "test-key" }),
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(reply, "Yes, we sell gift cards.");
+  assert.equal(seen.url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+  assert.equal(seen.opts.headers.Authorization, "Bearer test-key");
+  assert.equal(seen.body.model, "gemini-3.8-flash");
+  const sys = seen.body.messages[0];
+  assert.equal(sys.role, "system");
+  assert.match(sys.content, /Bloom Studio/);
+  assert.match(sys.content, /Haircut: \$35/);
+  assert.deepEqual(seen.body.messages[seen.body.messages.length - 1], {
+    role: "user",
+    content: "Do you sell gift cards?",
+  });
+});
+
+test("an AI error returns null so the rule reply stays", async () => {
+  const b = makeBusiness();
+  const { call, say } = session(b, MON);
+  const out = say("Do you sell gift cards?");
+  const bad = async () => new Response("nope", { status: 500 });
+  const boom = async () => {
+    throw new Error("timeout");
+  };
+  const args = {
+    prompt: "p",
+    call,
+    text: "Do you sell gift cards?",
+    config: { key: "k", baseUrl: "https://x/v1", model: "m" },
+  };
+  assert.equal(await answerWithAi({ ...args, fetchImpl: bad }), null);
+  assert.equal(await answerWithAi({ ...args, fetchImpl: boom }), null);
+  assert.equal(out.fallback, true);
+  assert.match(out.reply, /take a message/i);
 });
