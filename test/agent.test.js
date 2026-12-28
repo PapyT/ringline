@@ -334,6 +334,35 @@ test("the AI stops at the first model that answers", async () => {
   assert.deepEqual(asked, ["first-model"]);
 });
 
+test("OpenRouter calls ask for low reasoning effort so short answers are not empty", async () => {
+  const b = makeBusiness();
+  const agent = buildAgentConfig(b);
+  const { call, say } = session(b, MON);
+  say("Do you sell gift cards?");
+  let body = null;
+  const fakeFetch = async (url, opts) => {
+    body = JSON.parse(opts.body);
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Yes." } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+  const reply = await answerWithAi({
+    prompt: agent.prompt,
+    call,
+    text: "Do you sell gift cards?",
+    config: aiConfig({
+      AI_API_KEY: "k",
+      AI_BASE_URL: "https://openrouter.ai/api/v1",
+      AI_MODEL: "x:free",
+    }),
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(reply, "Yes.");
+  assert.deepEqual(body.reasoning, { effort: "low", exclude: true });
+  assert.equal(body.max_tokens, 500);
+});
+
 test("a slow model is skipped after its own time slice and the next model answers", async () => {
   const b = makeBusiness();
   const agent = buildAgentConfig(b);
@@ -426,6 +455,8 @@ test("the AI call sends the business prompt and the caller line, and returns the
   assert.equal(seen.url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
   assert.equal(seen.opts.headers.Authorization, "Bearer test-key");
   assert.equal(seen.body.model, "gemini-3.8-flash");
+  assert.equal(seen.body.max_tokens, 500);
+  assert.equal(seen.body.reasoning, undefined);
   const sys = seen.body.messages[0];
   assert.equal(sys.role, "system");
   assert.match(sys.content, /Bloom Studio/);
