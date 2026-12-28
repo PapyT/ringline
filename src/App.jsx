@@ -791,7 +791,11 @@ export default function App() {
 
         <footer className="foot">
           <span>Ringline demo · no keys, no cost · numbers and calls are simulated</span>
-          <span>Ava is rule based in this demo. Live voice uses Retell AI or Vapi.</span>
+          <span>
+            {state?.ai?.enabled
+              ? "Ava uses rules for bookings and an AI model for open questions."
+              : "Ava is rule based in this demo. Live voice uses Retell AI or Vapi."}
+          </span>
         </footer>
       </main>
     </div>
