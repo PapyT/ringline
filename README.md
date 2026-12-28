@@ -21,6 +21,8 @@ Try the quick chips: "Book a haircut", "What are your hours?", "How much is a ha
 
 **Caller voice:** in a test call, click **Speak** and talk into your microphone. The browser turns your words into text and the call goes on as usual. Ava speaks her reply if "Hear Ava" is on, then the mic opens again for the next line. Click **Mic on** to stop. Speak needs Chrome, Edge or Safari; other browsers show a note and you type instead.
 
+**CRM API and webhooks:** in the **Connect your CRM** card on the page, create an API key and add a webhook URL. Another app can then read bookings, calls and messages, add contacts, and book times with the key, and Ringline sends a signed webhook to your URL when a booking, call, message or contact changes. Full guide with curl examples: [`docs/API.md`](docs/API.md).
+
 ## Quick start
 
 ```bash
@@ -50,7 +52,7 @@ The Free plan sleeps after 15 minutes with no visitors and wakes in about a minu
 
 `GET /api/health` returns `{ "ok": true }`. Render uses it to check the app is up.
 
-Tests (the agent engine and the calendar rules):
+Tests (agent engine, calendar rules, AI answers, CRM API and webhooks):
 
 ```bash
 npm test
@@ -95,9 +97,9 @@ OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https:/
 nvidia/nemotron-3.5-lightning:free,z-ai/glm-5.3:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,prime-intellect/intellect-4:free,particle-ai/particle-1:free,nvidia/nemotron-3.5-super-vl:free,~z-ai/glm-latest:free,recursive/flint-v1.1:free,~recursive/flint-latest:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,scaledown/toolcall:free,liquid/lfm-3-1.7b:free
 ```
 
-`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first and keep the list short (2 or 3 ids). The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
+`openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. Failed tries count toward the daily 50 too, so put the best models first and keep the list short (2 or 3 ids).
 
-Many free models think before they answer, and the thinking uses the same `max_tokens` budget as the answer. Ringline sends `max_tokens: 500` (a ceiling, not a spend) and, for OpenRouter addresses, `reasoning: { effort: "none", exclude: true }`, so the model gives a short answer instead of an empty one. A 200 reply with no text shows as `empty reply` in `aiTry`.
+Many free models think before they answer, and the thinking uses the same `max_tokens` budget as the answer. Ringline sends `max_tokens: 500` (a ceiling, not a spend) and, for OpenRouter addresses, `reasoning: { effort: "none", exclude: true }`, so the model gives a short answer instead of an empty one. A 200 reply with no text shows as `empty reply` in `aiTry`. The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
 
 The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 
@@ -117,9 +119,12 @@ Every tool call is logged on the call.
 | `server.js` | Express 5 API, in-memory store, serves the built page |
 | `agent.js` | Agent config (greeting, prompt, rules), calendar slots, the rule-based conversation, call summary |
 | `ai.js` | Optional AI answers for open questions (OpenAI-compatible API; off when no key; tries a list of models in order) |
-| `src/App.jsx` | The one-page app: form, agent card, number picker, test call, calendar, call history |
+| `crm.js` | CRM layer: API keys, contacts, bookings from outside, webhooks (signing, delivery, retries) |
+| `src/App.jsx` | The one-page app: form, agent card, number picker, test call, calendar, call history, Connect your CRM card |
 | `src/App.css` | Plain CSS |
-| `test/agent.test.js` | Node tests for the engine and slot rules |
+| `test/agent.test.js` | Node tests for the engine, slot rules and AI answers |
+| `test/crm.test.js` | Node tests for contacts, API bookings, signatures and webhook delivery |
+| `docs/API.md` | API and webhook guide for developers (auth, endpoints, events, signature check, curl examples) |
 
 ## API
 
@@ -131,6 +136,18 @@ Every tool call is logged on the call.
 - `POST /api/calls/:id/messages` — one caller line, returns the agent reply and tool calls
 - `POST /api/calls/:id/end` — end the call and write the summary
 - `POST /api/reset` — wipe and start again
+- `POST /api/keys`, `GET /api/keys`, `DELETE /api/keys/:id` — API keys for the CRM API
+- `POST /api/webhooks`, `GET /api/webhooks`, `POST /api/webhooks/:id/test`, `DELETE /api/webhooks/:id` — webhooks
+
+CRM API (send `Authorization: Bearer rl_…`):
+
+- `GET /api/v1/me` — business, number and agent name
+- `GET /api/v1/contacts`, `POST /api/v1/contacts` (upsert by phone or email), `GET /api/v1/contacts/:id`, `PATCH /api/v1/contacts/:id`
+- `GET /api/v1/bookings?from=&to=&status=`, `POST /api/v1/bookings`, `GET /api/v1/bookings/:id`, `PATCH /api/v1/bookings/:id` (`{ "status": "cancelled" }`)
+- `GET /api/v1/calls?limit=20`, `GET /api/v1/calls/:id`
+- `GET /api/v1/messages`
+
+Webhook events: `call.started`, `call.ended`, `booking.created`, `booking.cancelled`, `message.taken`, `contact.created`, `contact.updated`. Each webhook POST carries `X-Ringline-Event`, `X-Ringline-Delivery` and `X-Ringline-Signature: sha256=<hmac of the raw body>`. A failed delivery is tried once more. Webhooks go only to public addresses. API limit: 120 requests a minute per key.
 
 Each visitor has their own demo. The page sends an `x-ringline-session` header (or the `rl_sid` cookie) to pick the demo state.
 
@@ -138,7 +155,7 @@ Each visitor has their own demo. The page sends an `x-ringline-session` header (
 
 - No real calls, SMS, WhatsApp, web chat or email yet.
 - No Google Calendar, Calendly or CRM connectors yet.
-- No accounts, database or billing yet. Each visitor has their own demo in memory; a restart wipes all demos. The server keeps the newest 500 demos and drops the oldest.
+- No accounts, database or billing yet. Each visitor has their own demo in memory; a restart wipes all demos, API keys and webhooks. The server keeps the newest 500 demos and drops the oldest.
 - The demo reserves the fictional 555-01xx range for numbers. Never use real phone numbers in examples.
 - Legal lines: the agent says it is an AI assistant and that the call is recorded when the boxes are on. Keep them on for real calls in places that require it.
 - No medical or legal advice and no payments by phone.
