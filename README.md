@@ -87,6 +87,8 @@ BazaarLink (https://bazaarlink.ai/free) works too: set `AI_BASE_URL` to `https:/
 
 To keep answers working when one model hits its limit or fails, give a list in order: `AI_MODEL` = `qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free`. Ringline asks the first model. If it errors, is slow, or has no free units left, Ringline asks the next one. If every model fails, Ava takes a message as before. The whole list has 12 seconds.
 
+OpenRouter (https://openrouter.ai/keys) works too: set `AI_BASE_URL` to `https://openrouter.ai/api/v1` and `AI_MODEL` to one or more free ids that end in `:free`, for example `nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free,z-ai/glm-5.3:free`. `openrouter/free` lets OpenRouter pick a free model. With no credit, free ids allow 20 requests a minute and 50 a day. The free list changes, so check https://openrouter.ai/models?max_price=0. One list uses one provider, because `AI_BASE_URL` is one address.
+
 The AI only answers questions. Bookings, prices, hours, the calendar and the tools stay on the rules, so the model cannot make up a booking or a time. The AI gets the same prompt Ringline builds from the form, and the last few lines of the call.
 
 ## Tools the agent can use
