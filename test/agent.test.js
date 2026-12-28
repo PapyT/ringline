@@ -245,14 +245,105 @@ test("AI answers are off with no key and on with AI_API_KEY", () => {
   assert.equal(aiConfig({}), null);
   const gemini = aiConfig({ AI_API_KEY: "test-key" });
   assert.equal(gemini.baseUrl, "https://generativelanguage.googleapis.com/v1beta/openai");
-  assert.equal(gemini.model, "gemini-3.8-flash");
+  assert.deepEqual(gemini.models, ["gemini-3.8-flash"]);
   const groq = aiConfig({
     AI_API_KEY: "k",
     AI_BASE_URL: "https://api.groq.com/openai/v1/",
     AI_MODEL: "openai/gpt-oss-120b",
   });
   assert.equal(groq.baseUrl, "https://api.groq.com/openai/v1");
-  assert.equal(groq.model, "openai/gpt-oss-120b");
+  assert.deepEqual(groq.models, ["openai/gpt-oss-120b"]);
+});
+
+test("AI_MODEL accepts a list of models in order", () => {
+  const c = aiConfig({
+    AI_API_KEY: "k",
+    AI_BASE_URL: "https://api.bazaarlink.ai/v1",
+    AI_MODEL: " qwen/qwen3.7-flash , deepseek/deepseek-flash-free,,qwen/qwen3.7-flash ",
+  });
+  assert.deepEqual(c.models, ["qwen/qwen3.7-flash", "deepseek/deepseek-flash-free"]);
+  const many = aiConfig({ AI_API_KEY: "k", AI_MODEL: "a,b,c,d,e,f,g" });
+  assert.deepEqual(many.models, ["a", "b", "c", "d", "e"]);
+});
+
+test("the AI moves to the next model when one hits its limit or fails", async () => {
+  const b = makeBusiness();
+  const agent = buildAgentConfig(b);
+  const { call, say } = session(b, MON);
+  say("Do you sell gift cards?");
+  const asked = [];
+  const fakeFetch = async (url, opts) => {
+    const model = JSON.parse(opts.body).model;
+    asked.push(model);
+    if (model === "qwen/qwen3.7-flash") return new Response("slow down", { status: 429 });
+    if (model === "deepseek/deepseek-flash-free") throw new Error("timeout");
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Yes, we sell gift cards." } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+  const reply = await answerWithAi({
+    prompt: agent.prompt,
+    call,
+    text: "Do you sell gift cards?",
+    config: aiConfig({
+      AI_API_KEY: "k",
+      AI_BASE_URL: "https://api.bazaarlink.ai/v1",
+      AI_MODEL: "qwen/qwen3.7-flash,deepseek/deepseek-flash-free,nvidia/nemotron-3.5-lightning-free",
+    }),
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(reply, "Yes, we sell gift cards.");
+  assert.deepEqual(asked, [
+    "qwen/qwen3.7-flash",
+    "deepseek/deepseek-flash-free",
+    "nvidia/nemotron-3.5-lightning-free",
+  ]);
+});
+
+test("the AI stops at the first model that answers", async () => {
+  const b = makeBusiness();
+  const agent = buildAgentConfig(b);
+  const { call, say } = session(b, MON);
+  say("Do you sell gift cards?");
+  const asked = [];
+  const fakeFetch = async (url, opts) => {
+    asked.push(JSON.parse(opts.body).model);
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Yes." } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+  const reply = await answerWithAi({
+    prompt: agent.prompt,
+    call,
+    text: "Do you sell gift cards?",
+    config: aiConfig({ AI_API_KEY: "k", AI_MODEL: "first-model,second-model" }),
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(reply, "Yes.");
+  assert.deepEqual(asked, ["first-model"]);
+});
+
+test("when every model fails the AI returns null", async () => {
+  const b = makeBusiness();
+  const agent = buildAgentConfig(b);
+  const { call, say } = session(b, MON);
+  say("Do you sell gift cards?");
+  let calls = 0;
+  const bad = async () => {
+    calls++;
+    return new Response("limit", { status: 429 });
+  };
+  const reply = await answerWithAi({
+    prompt: agent.prompt,
+    call,
+    text: "Do you sell gift cards?",
+    config: aiConfig({ AI_API_KEY: "k", AI_MODEL: "m1,m2,m3" }),
+    fetchImpl: bad,
+  });
+  assert.equal(reply, null);
+  assert.equal(calls, 3);
 });
 
 test("the AI call sends the business prompt and the caller line, and returns the reply", async () => {
