@@ -1378,3 +1378,130 @@ textarea { min-height: 100px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+
+/* Workspace navigation and overview dashboard */
+.workspace-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 9px 12px;
+  margin: -7px 0 0;
+  border: 1px solid #e2eaec;
+  border-radius: 13px;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 5px 18px rgba(23,43,58,.045);
+  scrollbar-width: thin;
+  backdrop-filter: blur(14px);
+}
+.workspace-nav a {
+  flex: 0 0 auto;
+  padding: 9px 13px;
+  border-radius: 9px;
+  color: #536a75;
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: color .15s ease, background .15s ease;
+}
+.workspace-nav a:hover, .workspace-nav a:focus-visible {
+  color: #05645f;
+  background: #eaf7f4;
+  outline: none;
+}
+.overview-panel {
+  padding: clamp(20px, 2.5vw, 30px);
+  border: 1px solid #dce8e9;
+  border-radius: 19px;
+  background: linear-gradient(135deg, #fff 0%, #f7fbfa 100%);
+  box-shadow: var(--shadow-card);
+  scroll-margin-top: 84px;
+}
+.overview-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 21px;
+}
+.overview-heading h2 {
+  margin: 5px 0 4px;
+  color: var(--ink);
+  font-size: clamp(21px, 2.5vw, 27px);
+  letter-spacing: -.04em;
+}
+.overview-heading p { color: var(--muted); font-size: 13px; }
+.status-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 1px solid #cde8dd;
+  border-radius: 999px;
+  background: #effaf4;
+  color: #26704d;
+  font-size: 11.5px;
+  font-weight: 750;
+}
+.status-pill > span {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: #279b65;
+  box-shadow: 0 0 0 3px rgba(39,155,101,.12);
+}
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2ebed;
+  border-radius: 13px;
+  background: #fff;
+}
+.metric-label, .metric-card small { display: block; color: #748791; font-size: 11px; }
+.metric-label { font-weight: 700; letter-spacing: .025em; }
+.metric-card strong {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 9px 0 5px;
+  color: #173c49;
+  font-size: clamp(19px, 2.2vw, 26px);
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+.metric-card small { line-height: 1.45; }
+#agent, #phone, #calls, #bookings, #call-history, #integrations { scroll-margin-top: 84px; }
+@media (max-width: 920px) {
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .workspace-nav {
+    position: relative;
+    top: auto;
+    margin-top: -3px;
+    padding: 6px;
+    gap: 2px;
+    border-radius: 11px;
+  }
+  .workspace-nav a { padding: 9px 11px; font-size: 12px; }
+  .overview-panel { padding: 19px 15px; border-radius: 15px; }
+  .overview-heading { flex-direction: column; gap: 11px; margin-bottom: 15px; }
+  .metric-grid { gap: 8px; }
+  .metric-card { padding: 12px 10px; border-radius: 11px; }
+  .metric-card strong { font-size: 20px; }
+  .metric-card small { font-size: 10px; }
+  .status-pill { font-size: 10.5px; }
+  .overview-panel, #agent, #phone, #calls, #bookings, #call-history, #integrations { scroll-margin-top: 14px; }
+}
+@media (max-width: 360px) {
+  .metric-grid { grid-template-columns: 1fr 1fr; }
+  .metric-card { padding-inline: 9px; }
+}
